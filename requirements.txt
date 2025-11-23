@@ -1,0 +1,9 @@
+spaces
+opencv-python
+matplotlib
+numpy
+pillow
+accelerate
+git+https://github.com/huggingface/transformers.git
+torch
+torchvision
