@@ -354,7 +354,7 @@ with gr.Blocks(title="SAM3 Ultimate Suite") as demo:
                 with gr.Column():
                     v3_input = gr.Video(label="Input Video", format="mp4")
                     v3_text = gr.Textbox(label="Text Prompt", placeholder="e.g.: person, car")
-                    v3_max_frames = gr.Slider(10, 300, value=50, step=10, label="Max Frames to Process")
+                    v3_max_frames = gr.Slider(10, 1000, value=50, step=10, label="Max Frames to Process")
                     v3_duration = gr.Radio([60, 120], value=60, label="Max Processing Time (seconds)", info="Choose 60s for short clips, 120s for complex tasks")
                     v3_btn = gr.Button("Start Video Segmentation", variant="primary")
                 with gr.Column():
@@ -369,7 +369,7 @@ with gr.Blocks(title="SAM3 Ultimate Suite") as demo:
                 with gr.Column():
                     v4_input = gr.Video(label="Input Video", format="mp4")
                     v4_frame0 = gr.Image(label="First Frame (Click to add points)", interactive=True)
-                    v4_max_frames = gr.Slider(10, 300, value=50, step=10, label="Max Frames to Process")
+                    v4_max_frames = gr.Slider(10, 1000, value=50, step=10, label="Max Frames to Process")
                     v4_duration = gr.Radio([60, 120], value=60, label="Max Processing Time (seconds)", info="Choose 60s for short clips, 120s for complex tasks")
                     with gr.Row():
                         v4_btn = gr.Button("Start Object Tracking", variant="primary")
