@@ -133,6 +133,83 @@ print(result)
 
 ---
 
+### API Name: `/process_image_tracker_api`
+
+**Description:** API-safe endpoint for image segmentation using point prompts. Accepts points and labels directly as parameters (not through Gradio SelectData events), making it ideal for programmatic access.
+
+```python
+from gradio_client import Client, handle_file
+
+client = Client("daveyRI/SAM4")
+result = client.predict(
+    image=handle_file('https://raw.githubusercontent.com/gradio-app/gradio/main/test/test_files/bus.png'),
+    points=[[100, 200], [150, 250], [200, 300]],  # List of [x, y] coordinates
+    labels=[1, 1, 1],  # List of labels (1=foreground, 0=background)
+    multimask=False,
+    api_name="/process_image_tracker_api"
+)
+print(result)
+```
+
+**Accepts 4 parameters:**
+
+- **image:**
+  - Type: `dict(path: str | None, url: str | None, size: int | None, orig_name: str | None, mime_type: str | None, is_stream: bool, meta: dict(str, Any))`
+  - Required: Yes
+  - Description: The input image
+
+- **points:**
+  - Type: `list[list[int, int]]`
+  - Required: Yes
+  - Description: List of point coordinates in format `[[x1, y1], [x2, y2], ...]`
+  - Example: `[[100, 200], [150, 250]]`
+
+- **labels:**
+  - Type: `list[int]`
+  - Required: Yes
+  - Description: List of labels for each point (1 = foreground point, 0 = background point)
+  - Example: `[1, 1]` for two foreground points
+  - Must match the length of `points`
+
+- **multimask:**
+  - Type: `bool`
+  - Default: `False`
+  - Description: Whether to return multiple masks when handling ambiguous cases. If `True`, returns the best mask based on IoU scores.
+
+**Returns tuple of 3 elements:**
+
+- **[0]:**
+  - Type: `dict(path: str | None, url: str | None, size: int | None, orig_name: str | None, mime_type: str | None, is_stream: bool, meta: dict(str, Any))`
+  - Description: The segmented image with masks and click points overlaid
+
+- **[1]:**
+  - Type: `list[list[int, int]]`
+  - Description: The input points (returned as-is)
+
+- **[2]:**
+  - Type: `list[int]`
+  - Description: The input labels (returned as-is)
+
+**Usage Notes:**
+- This endpoint is designed for API clients that want to pass points directly without using Gradio's interactive SelectData events
+- Points should be provided as a list of [x, y] coordinate pairs
+- Labels must match the number of points provided
+- If `multimask=True` and multiple masks are generated, the function automatically selects the best mask based on IoU scores
+
+**Example with multiple points:**
+
+```python
+result = client.predict(
+    image=handle_file('image.png'),
+    points=[[100, 100], [150, 150], [200, 200]],  # Three points
+    labels=[1, 1, 0],  # First two are foreground, third is background
+    multimask=False,
+    api_name="/process_image_tracker_api"
+)
+```
+
+---
+
 ### API Name: `/process_video_text`
 
 **Description:** Track and segment objects in a video using a text description. Processes frames sequentially and outputs a video with segmentation masks.

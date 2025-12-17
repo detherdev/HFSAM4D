@@ -219,6 +219,62 @@ def process_image_tracker_wrapper(image, evt: gr.SelectData, points_state, label
     x, y = evt.index
     return process_image_tracker_gpu(image, x, y, points_state, labels_state, multimask)
 
+# API-safe endpoint wrapper
+@spaces.GPU
+def process_image_tracker_api(image, points, labels, multimask):
+    """
+    API-safe endpoint for image tracker.
+    Accepts points and labels directly (not through Gradio SelectData).
+    
+    Args:
+        image: PIL Image or numpy array
+        points: List of [x, y] coordinates, e.g., [[100, 200], [150, 250]]
+        labels: List of labels (1 for foreground, 0 for background), e.g., [1, 1]
+        multimask: Whether to return multiple masks
+    
+    Returns:
+        tuple: (segmented_image, points, labels)
+    """
+    if image is None or not points:
+        return image, points, labels
+
+    try:
+        model, processor = get_model("sam3_image_tracker")
+
+        input_points = [[points]]
+        input_labels = [[labels]]
+
+        inputs = processor(
+            images=image,
+            input_points=input_points,
+            input_labels=input_labels,
+            return_tensors="pt"
+        ).to(device)
+
+        with torch.no_grad():
+            outputs = model(**inputs, multimask_output=multimask)
+
+        masks = processor.post_process_masks(
+            outputs.pred_masks.cpu(),
+            inputs["original_sizes"],
+            binarize=True
+        )[0]
+
+        masks_to_show = masks[0]
+        if multimask and masks_to_show.shape[0] > 1:
+            scores = outputs.iou_scores.cpu().numpy()[0, 0]
+            best_idx = np.argmax(scores)
+            masks_to_show = masks_to_show[best_idx:best_idx+1]
+
+        final_img = overlay_masks(image, masks_to_show)
+        final_img = draw_points_on_image(final_img, points)
+
+        return final_img, points, labels
+
+    except Exception as e:
+        print(f"API Tracker Error: {e}")
+        return image, points, labels
+
 # Box Prompt Processing
 @spaces.GPU
 def process_image_box(image, box, multimask):
@@ -503,6 +559,53 @@ with gr.Blocks(title="SAM3 Ultimate Suite") as demo:
             
             i2_input.select(process_image_tracker_wrapper, [i2_input, points_state, labels_state, i2_multimask], [i2_output, points_state, labels_state])
             i2_clear.click(lambda: (None, [], []), outputs=[i2_output, points_state, labels_state])
+
+        # TAB 2A : IMAGE + TRACKER API
+        with gr.Tab("🔌 Image - Tracker API"):
+            gr.Markdown("### API-friendly endpoint for point-based segmentation\nUse this endpoint for programmatic access. Provide points and labels directly.")
+            with gr.Row():
+                with gr.Column():
+                    i2a_input = gr.Image(type="pil", label="Input Image")
+                    i2a_points = gr.Dataframe(
+                        headers=["x", "y"],
+                        label="Points (x, y coordinates)",
+                        type="array",
+                        row_count=10,
+                        col_count=2
+                    )
+                    i2a_labels = gr.Dataframe(
+                        headers=["label"],
+                        label="Labels (1=foreground, 0=background)",
+                        type="array",
+                        row_count=10,
+                        col_count=1
+                    )
+                    i2a_multimask = gr.Checkbox(label="Return Multiple Masks (Handling Ambiguity)", value=False)
+                    i2a_btn = gr.Button("Process", variant="primary")
+                with gr.Column():
+                    i2a_output = gr.Image(type="pil", label="Result")
+                    i2a_info = gr.Textbox(label="Status", lines=2)
+            
+            def process_api_tracker(image, points_df, labels_df, multimask):
+                if image is None:
+                    return None, "Please upload an image."
+                if points_df is None or len(points_df) == 0:
+                    return None, "Please provide at least one point."
+                
+                # Convert DataFrame to list format
+                try:
+                    points = [[int(row[0]), int(row[1])] for row in points_df if len(row) >= 2]
+                    labels = [int(row[0]) for row in labels_df if len(row) >= 1] if labels_df else [1] * len(points)
+                    
+                    if len(points) != len(labels):
+                        labels = [1] * len(points)  # Default to foreground if mismatch
+                    
+                    result_img, result_points, result_labels = process_image_tracker_api(image, points, labels, multimask)
+                    return result_img, f"Processed {len(points)} points successfully!"
+                except Exception as e:
+                    return None, f"Error: {str(e)}"
+            
+            i2a_btn.click(process_api_tracker, [i2a_input, i2a_points, i2a_labels, i2a_multimask], [i2a_output, i2a_info])
 
         # TAB 2B : IMAGE + BOX PROMPT
         with gr.Tab("📦 Image - Box Prompt"):
