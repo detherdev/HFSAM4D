@@ -103,9 +103,9 @@ def process_image_tracker_gpu(image, x, y, points_state, labels_state, multimask
         print(f"Tracker Error: {e}")
         return image, points_state, labels_state
 
-def process_image_tracker_wrapper(image, evt, points_state, labels_state, multimask):
+def process_image_tracker_wrapper(evt, image, points_state, labels_state, multimask):
     """Wrapper for Gradio SelectData events."""
-    if evt is None:
+    if evt is None or image is None:
         return image, points_state, labels_state
     x, y = evt.index
     return process_image_tracker_gpu(image, x, y, points_state, labels_state, multimask)
@@ -158,9 +158,9 @@ def get_first_frame(video_path):
         return cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
     return None
 
-def add_point_video_preview(video_path, evt, points_state, labels_state):
+def add_point_video_preview(evt, video_path, points_state, labels_state):
     """Add point to video preview (CPU-only visual feedback)."""
-    if not video_path:
+    if not video_path or evt is None:
         return None, points_state, labels_state
     
     orig_frame = get_first_frame(video_path)
@@ -273,7 +273,8 @@ with gr.Blocks(title="SAM3 Ultimate Suite") as demo:
                 with gr.Column():
                     i2_output = gr.Image(type="pil", label="Interactive Result")
             
-            i2_input.select(process_image_tracker_wrapper, [i2_input, points_state, labels_state, i2_multimask], [i2_output, points_state, labels_state])
+            # .select() automatically passes evt as first parameter
+            i2_input.select(process_image_tracker_wrapper, inputs=[i2_input, points_state, labels_state, i2_multimask], outputs=[i2_output, points_state, labels_state])
             i2_clear.click(lambda: (None, [], []), outputs=[i2_output, points_state, labels_state])
 
         # TAB 2A : IMAGE + TRACKER API
@@ -361,6 +362,7 @@ with gr.Blocks(title="SAM3 Ultimate Suite") as demo:
 
             v4_input.change(on_video_upload, inputs=v4_input, outputs=[v4_frame0, v4_points_state, v4_labels_state])
             
+            # .select() automatically passes evt as first parameter
             v4_frame0.select(
                 add_point_video_preview,
                 inputs=[v4_input, v4_points_state, v4_labels_state],
