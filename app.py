@@ -463,14 +463,14 @@ with gr.Blocks(title="SAM3 Ultimate Suite") as demo:
             gr.Markdown("### Segment objects by description\nSimply upload an image and type the name of the objects you want to detect (e.g., 'cat', 'wheel', 'person'). The model will find all instances.")
             with gr.Row():
                 with gr.Column():
-                    i1_input = gr.Image(type="pil", label="Input Image", zoom=True)
+                    i1_input = gr.Image(type="pil", label="Input Image")
                     i1_text = gr.Textbox(label="Text Prompt", placeholder="e.g.: cat, wheel, person")
                     with gr.Accordion("Advanced Settings", open=False):
                         i1_thresh = gr.Slider(0.0, 1.0, value=0.5, label="Confidence Threshold")
                         i1_mask_thresh = gr.Slider(0.0, 1.0, value=0.5, label="Mask Threshold")
                     i1_btn = gr.Button("Segment Image", variant="primary")
                 with gr.Column():
-                    i1_output = gr.Image(type="pil", label="Result", zoom=True)
+                    i1_output = gr.Image(type="pil", label="Result")
                     i1_info = gr.Textbox(label="Details", lines=2)
                     i1_mask_state = gr.State(None)
                     with gr.Row():
@@ -493,13 +493,13 @@ with gr.Blocks(title="SAM3 Ultimate Suite") as demo:
             gr.Markdown("### Segment objects by clicking\nUpload an image and click on the object you wish to segment. You can click multiple times to refine the selection.")
             with gr.Row():
                 with gr.Column():
-                    i2_input = gr.Image(type="pil", label="Input Image (Click to add points)", interactive=True, zoom=True)
+                    i2_input = gr.Image(type="pil", label="Input Image (Click to add points)", interactive=True)
                     i2_multimask = gr.Checkbox(label="Return Multiple Masks (Handling Ambiguity)", value=False)
                     i2_clear = gr.Button("Reset Points")
                     points_state = gr.State([])
                     labels_state = gr.State([])
                 with gr.Column():
-                    i2_output = gr.Image(type="pil", label="Interactive Result", zoom=True)
+                    i2_output = gr.Image(type="pil", label="Interactive Result")
             
             i2_input.select(process_image_tracker_wrapper, [i2_input, points_state, labels_state, i2_multimask], [i2_output, points_state, labels_state])
             i2_clear.click(lambda: (None, [], []), outputs=[i2_output, points_state, labels_state])
@@ -519,7 +519,7 @@ with gr.Blocks(title="SAM3 Ultimate Suite") as demo:
                         i2b_clear = gr.Button("Reset")
                         i2b_clone_btn = gr.Button("Clone Mask", variant="secondary")
                 with gr.Column():
-                    i2b_output = gr.Image(type="pil", label="Result", zoom=True)
+                    i2b_output = gr.Image(type="pil", label="Result")
                     i2b_mask_display = gr.Image(type="pil", label="Current Mask")
             
             def process_box_selection(image, multimask):
@@ -549,7 +549,7 @@ with gr.Blocks(title="SAM3 Ultimate Suite") as demo:
                     i2c_mode = gr.Radio(["brush", "eraser"], value="brush", label="Edit Mode")
                     i2c_apply = gr.Button("Apply Edits", variant="primary")
                 with gr.Column():
-                    i2c_output = gr.Image(type="pil", label="Edited Result", zoom=True)
+                    i2c_output = gr.Image(type="pil", label="Edited Result")
                     i2c_info = gr.Textbox(label="Status", lines=2)
             
             def apply_mask_editing(edited_image, original_image, current_mask, brush_size, eraser_size, mode):
@@ -588,7 +588,7 @@ with gr.Blocks(title="SAM3 Ultimate Suite") as demo:
             with gr.Row():
                 with gr.Column():
                     v4_input = gr.Video(label="Input Video", format="mp4")
-                    v4_frame0 = gr.Image(label="First Frame (Click to add points)", interactive=True, zoom=True)
+                    v4_frame0 = gr.Image(label="First Frame (Click to add points)", interactive=True)
                     v4_max_frames = gr.Slider(10, 1000, value=50, step=10, label="Max Frames to Process")
                     v4_duration = gr.Radio([60, 120], value=60, label="Max Processing Time (seconds)", info="Choose 60s for short clips, 120s for complex tasks")
                     with gr.Row():
