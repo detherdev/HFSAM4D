@@ -1,0 +1,21 @@
+# requirements-api.txt
+# Additional requirements for FastAPI server
+
+# Core API
+fastapi==0.109.0
+uvicorn[standard]==0.27.0
+pydantic==2.5.3
+
+# HTTP client for SDK
+requests==2.31.0
+
+# Performance
+python-multipart==0.0.6
+aiofiles==23.2.1
+
+# Monitoring (optional)
+prometheus-client==0.19.0
+
+# All base requirements from main app
+-r requirements.txt
+

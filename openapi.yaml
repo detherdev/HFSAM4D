@@ -1,0 +1,308 @@
+openapi: 3.1.0
+info:
+  title: SAM3 Segmentation Service
+  version: 1.0.0
+  description: |
+    Production-ready SAM3 segmentation API with support for:
+    - Text, point, and box prompts
+    - Batch processing
+    - Video tracking (text and visual)
+    - Multi-object tracking
+    - Streaming inference
+servers:
+  - url: https://huggingface.co/spaces/daveyRI/SAM4
+    description: Hugging Face Spaces deployment
+  - url: http://localhost:8000
+    description: Local development
+
+paths:
+  /v1/health:
+    get:
+      summary: Health check
+      operationId: health_check
+      responses:
+        "200":
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  model_loaded: { type: boolean }
+                  device: { type: string }
+                required: [ok, model_loaded]
+
+  /v1/image/segment:
+    post:
+      summary: Unified image segmentation (text / points / boxes / negatives)
+      operationId: image_segment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImageSegmentRequest"
+      responses:
+        "200":
+          description: Segmentation result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImageSegmentResponse"
+        "400":
+          description: Invalid request
+        "500":
+          description: Server error
+
+  /v1/image/segment_batch:
+    post:
+      summary: Batch image segmentation (optimized throughput)
+      operationId: image_segment_batch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImageSegmentBatchRequest"
+      responses:
+        "200":
+          description: Batch segmentation results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImageSegmentBatchResponse"
+
+  /v1/video/track_text:
+    post:
+      summary: Video promptable concept segmentation (PCS) by text
+      operationId: video_track_text
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VideoTrackTextRequest"
+      responses:
+        "200":
+          description: Per-frame outputs (object ids, boxes, masks)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoTrackResponse"
+
+  /v1/video/track_points:
+    post:
+      summary: Video promptable visual segmentation (PVS) by points (multi-object)
+      operationId: video_track_points
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VideoTrackPointsRequest"
+      responses:
+        "200":
+          description: Per-frame masks keyed by object id
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoTrackResponse"
+
+components:
+  schemas:
+    # --- Common primitives ---
+    ImageRef:
+      description: Image input as URL or base64 (prefer URL for large inputs)
+      type: object
+      properties:
+        url: { type: string, format: uri }
+        b64: { type: string, description: "Base64-encoded image bytes (no data: prefix)." }
+      oneOf:
+        - required: [url]
+        - required: [b64]
+
+    VideoRef:
+      type: object
+      properties:
+        url: { type: string, format: uri }
+        b64: { type: string, description: "Base64-encoded video bytes (no data: prefix)." }
+      oneOf:
+        - required: [url]
+        - required: [b64]
+
+    Point:
+      type: array
+      minItems: 2
+      maxItems: 2
+      items: { type: integer }
+      description: "[x, y] pixel coordinates"
+
+    Box:
+      type: array
+      minItems: 4
+      maxItems: 4
+      items: { type: integer }
+      description: "[x1, y1, x2, y2] XYXY pixel coordinates"
+
+    # --- Requests ---
+    ImageSegmentRequest:
+      type: object
+      properties:
+        image: { $ref: "#/components/schemas/ImageRef" }
+        text: { type: ["string", "null"] }
+        points:
+          type: ["array", "null"]
+          items: { $ref: "#/components/schemas/Point" }
+        point_labels:
+          type: ["array", "null"]
+          items:
+            type: integer
+            enum: [0, 1]
+          description: "1=positive, 0=negative"
+        boxes:
+          type: ["array", "null"]
+          items: { $ref: "#/components/schemas/Box" }
+        box_labels:
+          type: ["array", "null"]
+          items:
+            type: integer
+            enum: [0, 1]
+          description: "1=positive include, 0=negative exclude"
+        multimask: { type: boolean, default: false }
+        threshold: { type: number, default: 0.5 }
+        mask_threshold: { type: number, default: 0.5 }
+        return_semantic: { type: boolean, default: false }
+        output:
+          type: string
+          enum: [ "rle", "png" ]
+          default: "rle"
+          description: "Return masks as COCO RLE or PNGs (RLE is smaller)."
+      required: [image]
+
+    ImageSegmentBatchRequest:
+      type: object
+      properties:
+        images:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/ImageRef" }
+        texts:
+          type: array
+          minItems: 1
+          items: { type: ["string", "null"] }
+        threshold: { type: number, default: 0.5 }
+        mask_threshold: { type: number, default: 0.5 }
+        output:
+          type: string
+          enum: [ "rle", "png" ]
+          default: "rle"
+      required: [images, texts]
+
+    VideoTrackTextRequest:
+      type: object
+      properties:
+        video: { $ref: "#/components/schemas/VideoRef" }
+        text: { type: string }
+        max_frames: { type: integer, default: 50 }
+        streaming: { type: boolean, default: false }
+      required: [video, text]
+
+    VideoObjectPrompt:
+      type: object
+      properties:
+        id: { type: integer, minimum: 1 }
+        points:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/Point" }
+        labels:
+          type: array
+          minItems: 1
+          items:
+            type: integer
+            enum: [0, 1]
+      required: [id, points, labels]
+
+    VideoTrackPointsRequest:
+      type: object
+      properties:
+        video: { $ref: "#/components/schemas/VideoRef" }
+        objects:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/VideoObjectPrompt" }
+        max_frames: { type: integer, default: 0, description: "0 = all frames" }
+        streaming: { type: boolean, default: false }
+      required: [video, objects]
+
+    # --- Responses ---
+    MaskRLE:
+      type: object
+      properties:
+        size:
+          type: array
+          items: { type: integer }
+          minItems: 2
+          maxItems: 2
+          description: "[height, width]"
+        counts:
+          type: string
+          description: "COCO compressed RLE string"
+      required: [size, counts]
+
+    ImageSegmentResponse:
+      type: object
+      properties:
+        masks:
+          type: array
+          items:
+            oneOf:
+              - $ref: "#/components/schemas/MaskRLE"
+              - type: string
+                description: "PNG mask as base64"
+        boxes:
+          type: ["array", "null"]
+          items: { $ref: "#/components/schemas/Box" }
+        scores:
+          type: ["array", "null"]
+          items: { type: number }
+        semantic_mask:
+          oneOf:
+            - $ref: "#/components/schemas/MaskRLE"
+            - type: "null"
+      required: [masks]
+
+    ImageSegmentBatchResponse:
+      type: array
+      items: { $ref: "#/components/schemas/ImageSegmentResponse" }
+
+    VideoFrameOutput:
+      type: object
+      properties:
+        frame_idx: { type: integer }
+        object_ids:
+          type: ["array", "null"]
+          items: { type: integer }
+        boxes:
+          type: ["array", "null"]
+          items: { $ref: "#/components/schemas/Box" }
+        scores:
+          type: ["array", "null"]
+          items: { type: number }
+        masks:
+          type: ["array", "null"]
+          items:
+            oneOf:
+              - $ref: "#/components/schemas/MaskRLE"
+              - type: string
+      required: [frame_idx]
+
+    VideoTrackResponse:
+      type: object
+      properties:
+        frames:
+          type: array
+          items: { $ref: "#/components/schemas/VideoFrameOutput" }
+      required: [frames]
+
