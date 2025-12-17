@@ -73,22 +73,30 @@ export type VideoTrackResponse = {
 };
 
 /**
- * TypeScript client for SAM3 Segmentation Service.
+ * TypeScript client for SAM3 Segmentation Service (FastAPI-compatible).
  * 
  * @example
  * ```typescript
- * const client = new Sam3Client("https://huggingface.co/spaces/daveyRI/SAM4");
+ * // Initialize client
+ * const client = new Sam3Client("http://localhost:7860");
  * 
- * // Image segmentation
+ * // Image segmentation with text
  * const result = await client.imageSegment({
  *   image: { url: "https://example.com/image.jpg" },
  *   text: "cat"
  * });
  * 
- * // Video tracking
- * const videoResult = await client.videoTrackText({
- *   video: { url: "https://example.com/video.mp4" },
- *   text: "person"
+ * // Image segmentation with points
+ * const result = await client.imageSegment({
+ *   image: { url: "https://example.com/image.jpg" },
+ *   points: [[100, 200], [150, 250]],
+ *   point_labels: [1, 1]
+ * });
+ * 
+ * // Batch segmentation
+ * const results = await client.imageSegmentBatch({
+ *   images: [{ url: "url1.jpg" }, { url: "url2.jpg" }],
+ *   texts: ["cat", "dog"]
  * });
  * ```
  */
@@ -99,6 +107,18 @@ export class Sam3Client {
     private timeout: number = 120000
   ) {
     this.baseUrl = baseUrl.replace(/\/$/, "");
+  }
+  
+  /**
+   * Convert local file to base64 (Node.js only).
+   */
+  static async fileToBase64(filePath: string): Promise<string> {
+    if (typeof window !== 'undefined') {
+      throw new Error('fileToBase64 is only available in Node.js');
+    }
+    const fs = await import('fs/promises');
+    const buffer = await fs.readFile(filePath);
+    return buffer.toString('base64');
   }
 
   private headers(): HeadersInit {
