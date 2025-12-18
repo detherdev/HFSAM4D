@@ -1,5 +1,5 @@
 # server.py
-# FastAPI server with OpenAPI + mounted Gradio UI (FINAL)
+# FastAPI server + REST API + mounted Gradio UI (FINAL, HF-safe)
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -7,6 +7,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 from typing import List, Optional, Literal, Union, Dict, Any
 import base64, io, requests, os, tempfile
+
 from PIL import Image
 import numpy as np
 import torch
@@ -14,10 +15,16 @@ import spaces
 import cv2
 import gradio as gr
 
-# Gradio UI
+# ---------------------------------------------------------------------------
+# Import Gradio UI (UI-only)
+# ---------------------------------------------------------------------------
+
 from app import demo
 
-# API functions
+# ---------------------------------------------------------------------------
+# Import SAM3 API + core
+# ---------------------------------------------------------------------------
+
 from sam3_api import (
     image_segment_api,
     image_segment_batch_api,
@@ -26,17 +33,17 @@ from sam3_api import (
 )
 from sam3_core import MODELS, device
 
-# ============================================================================
-# Performance
-# ============================================================================
+# ---------------------------------------------------------------------------
+# Performance (H200 / ZeroGPU safe)
+# ---------------------------------------------------------------------------
 
 torch.backends.cuda.matmul.allow_tf32 = True
 torch.backends.cudnn.allow_tf32 = True
 torch.backends.cudnn.benchmark = True
 
-# ============================================================================
-# Models
-# ============================================================================
+# ===========================================================================
+# Pydantic Models (REST contract)
+# ===========================================================================
 
 OutputMode = Literal["rle", "png"]
 
@@ -101,28 +108,35 @@ class VideoTrackPointsRequest(BaseModel):
 
 class VideoFrameOutput(BaseModel):
     frame_idx: int
-    object_ids: Optional[List[int]] = None
-    masks: Optional[List[MaskRLE]] = None
+    object_ids: List[int]
+    masks: List[MaskRLE]
 
 class VideoTrackResponse(BaseModel):
     frames: List[VideoFrameOutput]
 
-# ============================================================================
+# ===========================================================================
 # Helpers
-# ============================================================================
+# ===========================================================================
 
 def _load_image(ref: ImageRef) -> Image.Image:
     if ref.url:
         r = requests.get(ref.url, timeout=30)
         r.raise_for_status()
         return Image.open(io.BytesIO(r.content)).convert("RGB")
-    return Image.open(io.BytesIO(base64.b64decode(ref.b64))).convert("RGB")
+    if ref.b64:
+        return Image.open(io.BytesIO(base64.b64decode(ref.b64))).convert("RGB")
+    raise ValueError("image.url or image.b64 required")
 
 def _load_video(ref: VideoRef) -> List[np.ndarray]:
-    video_bytes = requests.get(ref.url).content if ref.url else base64.b64decode(ref.b64)
+    video_bytes = (
+        requests.get(ref.url, timeout=60).content
+        if ref.url else base64.b64decode(ref.b64)
+    )
+
     with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as f:
         f.write(video_bytes)
         path = f.name
+
     cap = cv2.VideoCapture(path)
     frames = []
     while cap.isOpened():
@@ -148,17 +162,16 @@ def _mask_to_rle(mask: np.ndarray) -> Dict[str, Any]:
     counts.append(run)
     return {"size": [h, w], "counts": counts}
 
-def _convert_masks(masks, mode):
+def _convert_masks(masks):
     out = []
     for m in masks:
         arr = m.cpu().numpy() if hasattr(m, "cpu") else np.array(m)
-        arr = arr.squeeze()
-        out.append(_mask_to_rle(arr))
+        out.append(_mask_to_rle(arr.squeeze()))
     return out
 
-# ============================================================================
+# ===========================================================================
 # FastAPI App
-# ============================================================================
+# ===========================================================================
 
 app = FastAPI(
     title="SAM3 Segmentation Service",
@@ -174,18 +187,18 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# ============================================================================
-# ROOT FIX (IMPORTANT)
-# ============================================================================
+# ---------------------------------------------------------------------------
+# ROOT (HF startup probe fix)
+# ---------------------------------------------------------------------------
 
 @app.get("/")
 def root():
-    # HF Spaces probes `/` on startup
+    # Hugging Face probes `/` on startup
     return RedirectResponse(url="/ui")
 
-# ============================================================================
-# API Endpoints
-# ============================================================================
+# ===========================================================================
+# REST API
+# ===========================================================================
 
 @app.get("/v1/health", response_model=HealthResponse)
 def health():
@@ -201,38 +214,50 @@ def health():
 def image_segment(req: ImageSegmentRequest):
     image = _load_image(req.image)
     res = image_segment_api(**req.model_dump(exclude={"image", "output"}), image=image)
+
     return {
-        "masks": _convert_masks(res["masks"], req.output),
+        "masks": _convert_masks(res["masks"]),
         "boxes": res.get("boxes"),
         "scores": res.get("scores"),
-        "semantic_mask": _mask_to_rle(res["semantic_mask"]) if res.get("semantic_mask") is not None else None,
+        "semantic_mask": (
+            _mask_to_rle(res["semantic_mask"])
+            if res.get("semantic_mask") is not None
+            else None
+        ),
     }
 
 @spaces.GPU
 @app.post("/v1/image/segment/batch", response_model=List[ImageSegmentResponse])
 def image_segment_batch(req: ImageSegmentBatchRequest):
     images = [_load_image(i) for i in req.images]
-    results = image_segment_batch_api(images, req.texts, req.threshold, req.mask_threshold)
-    return [{
-        "masks": _convert_masks(r["masks"], req.output),
-        "boxes": r.get("boxes"),
-        "scores": r.get("scores"),
-        "semantic_mask": None,
-    } for r in results]
+    results = image_segment_batch_api(
+        images, req.texts, req.threshold, req.mask_threshold
+    )
+
+    return [
+        {
+            "masks": _convert_masks(r["masks"]),
+            "boxes": r.get("boxes"),
+            "scores": r.get("scores"),
+            "semantic_mask": None,
+        }
+        for r in results
+    ]
 
 @spaces.GPU
 @app.post("/v1/video/track_text", response_model=VideoTrackResponse)
 def video_track_text(req: VideoTrackTextRequest):
     frames = _load_video(req.video)
     outputs = video_track_text_api(frames, req.text, req.max_frames)
+
     return {
         "frames": [
             {
-                "frame_idx": k,
-                "object_ids": v["object_ids"],
-                "masks": [_mask_to_rle(m) for m in v["masks"]],
+                "frame_idx": idx,
+                "object_ids": out["object_ids"],
+                "masks": [_mask_to_rle(m) for m in out["masks"]],
             }
-            for k, v in outputs.items()
+            for idx, out in outputs.items()
         ]
     }
 
@@ -240,7 +265,12 @@ def video_track_text(req: VideoTrackTextRequest):
 @app.post("/v1/video/track_points", response_model=VideoTrackResponse)
 def video_track_points(req: VideoTrackPointsRequest):
     frames = _load_video(req.video)
-    results = video_track_points_api(frames, [o.model_dump() for o in req.objects], req.max_frames)
+    results = video_track_points_api(
+        frames,
+        [o.model_dump() for o in req.objects],
+        req.max_frames,
+    )
+
     return {
         "frames": [
             {
@@ -252,15 +282,21 @@ def video_track_points(req: VideoTrackPointsRequest):
         ]
     }
 
-# ============================================================================
-# Mount Gradio UI
-# ============================================================================
+# ===========================================================================
+# Mount Gradio UI (CRITICAL FIX)
+# ===========================================================================
 
-app = gr.mount_gradio_app(app, demo, path="/ui")
+# 🔥 show_api=False prevents Gradio from introspecting FastAPI schemas
+app = gr.mount_gradio_app(
+    app,
+    demo,
+    path="/ui",
+    show_api=False
+)
 
-# ============================================================================
-# Run (local)
-# ============================================================================
+# ===========================================================================
+# Local run
+# ===========================================================================
 
 if __name__ == "__main__":
     import uvicorn
