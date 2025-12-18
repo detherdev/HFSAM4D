@@ -293,6 +293,13 @@ app = gr.mount_gradio_app(
     path="/ui",
     show_api=False
 )
+# ---------------------------------------------------------------------------
+# HARD BLOCK Gradio schema endpoint (HF bug workaround)
+# ---------------------------------------------------------------------------
+
+@app.get("/ui/gradio_api/info", include_in_schema=False)
+def _disable_gradio_api_info():
+    return {}
 
 # ===========================================================================
 # Local run
