@@ -1,296 +1,384 @@
-# 🚀 SAM3 Segmentation API — Complete Specification (v1)
+SAM3 Segmentation API — Clean Drop-In Spec (v1)
 
-## Base URL
+Base URL (Hugging Face Spaces)
 
-```
-https://huggingface.co/spaces/daveyRI/SAM4
-```
+https://<SPACE_NAME>.hf.space
 
-## API Version
 
-**v1**
+❗ Do NOT use huggingface.co/spaces/... for API calls.
 
----
+Authentication (Optional)
+Authorization: Bearer <HF_TOKEN>
 
-## 🔹 Overview
 
-This API provides **promptable segmentation and tracking** using Meta's **SAM3 model**.
+Only required if your Space is private.
 
-### Supported Prompt Types
+Health
+GET /v1/health
 
-- ✅ **Text prompts** (open-vocabulary)
-- ✅ **Point prompts** (positive / negative)
-- ✅ **Box prompts** (positive / negative)
-- ✅ **Combined prompts** (mix all types)
-- ✅ **Image & video inputs**
+Response
 
-### Supported Outputs
-
-- ✅ **Instance masks** (RLE or PNG)
-- ✅ **Bounding boxes**
-- ✅ **Confidence scores**
-- ✅ **(Optional) semantic segmentation**
-- ✅ **Video object tracking**
-
----
-
-## 🔹 Authentication
-
-If the Space is **private**, use a Hugging Face token:
-
-```python
-from sam3_client import Sam3Client
-
-client = Sam3Client(
-    "https://huggingface.co/spaces/daveyRI/SAM4",
-    api_key="hf_..."
-)
-```
-
----
-
-## 📸 IMAGE ENDPOINTS
-
-### 1️⃣ Image Segmentation — Unified Prompt API (⭐ Recommended)
-
-**POST** `/v1/image/segment`
-
-This is the **primary endpoint** for all image segmentation tasks.
-
-#### Request
-
-```json
 {
-  "image": {
-    "url": "https://example.com/image.jpg"
-  },
-  "text": "handle",
-  "points": [[210, 350]],
-  "point_labels": [1],
-  "boxes": [[40, 183, 318, 204]],
-  "box_labels": [0],
+  "ok": true,
+  "model_loaded": true,
+  "device": "cuda"
+}
+
+Image Segmentation
+POST /v1/image/segment
+
+Unified endpoint for text, points, boxes, or mixed prompts.
+
+Request
+{
+  "image": { "url": "https://…" | "b64": "…" },
+
+  "text": "string | null",
+
+  "points": [[x, y], ...] | null,
+  "point_labels": [1 | 0, ...] | null,
+
+  "boxes": [[x1, y1, x2, y2], ...] | null,
+  "box_labels": [1 | 0, ...] | null,
+
   "multimask": false,
   "threshold": 0.5,
   "mask_threshold": 0.5,
   "return_semantic": false,
-  "output": "rle"
+
+  "output": "rle" | "png"
 }
-```
 
-#### Parameters
 
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| `image` | `ImageRef` | ✅ Yes | - | Image URL or base64 |
-| `text` | `string` | ❌ No | `null` | Text prompt (e.g., "cat", "person") |
-| `points` | `[[x, y], ...]` | ❌ No | `null` | Point coordinates |
-| `point_labels` | `[1, 0, ...]` | ❌ No | `null` | 1=foreground, 0=background |
-| `boxes` | `[[x1,y1,x2,y2], ...]` | ❌ No | `null` | Bounding boxes (XYXY format) |
-| `box_labels` | `[1, 0, ...]` | ❌ No | `null` | 1=include, 0=exclude |
-| `multimask` | `boolean` | ❌ No | `false` | Return multiple masks for ambiguity |
-| `threshold` | `float` | ❌ No | `0.5` | Confidence threshold (0.0-1.0) |
-| `mask_threshold` | `float` | ❌ No | `0.5` | Mask binarization threshold (0.0-1.0) |
-| `return_semantic` | `boolean` | ❌ No | `false` | Return semantic segmentation mask |
-| `output` | `"rle"` or `"png"` | ❌ No | `"rle"` | Output format |
+Prompt rules
 
-#### Response
+1 = foreground, 0 = background
 
-```json
+Points and boxes may be combined
+
+If no spatial prompts are provided, text-only PCS is used
+
+Response
 {
-  "masks": [...],
-  "boxes": [[x1, y1, x2, y2]],
-  "scores": [0.93, 0.88],
-  "semantic_mask": null
+  "masks": [Mask],
+  "boxes": [[x1, y1, x2, y2]] | null,
+  "scores": [0.93, 0.88] | null,
+  "semantic_mask": Mask | null
 }
-```
 
-#### Notes
-
-- ✅ **Text + visual prompts combined**
-- ✅ **Supports negative exclusion**
-- ✅ **Matches SAM3 design exactly**
-- ✅ **Uses `Sam3Model` for text, `Sam3TrackerModel` for points/boxes**
-
-#### Python Example
-
-```python
-from sam3_client import Sam3Client
-
-client = Sam3Client("https://huggingface.co/spaces/daveyRI/SAM4")
-
-result = client.image_segment(
-    image_url="https://example.com/image.jpg",
-    text="cat",
-    points=[[500, 375]],
-    point_labels=[1]
-)
-
-print(f"Found {len(result['masks'])} masks")
-```
-
-#### cURL Example
-
-```bash
-curl -X POST "https://huggingface.co/spaces/daveyRI/SAM4/v1/image/segment" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "image": {"url": "https://example.com/image.jpg"},
-    "text": "person",
-    "threshold": 0.5
-  }'
-```
-
----
-
-### 2️⃣ Batch Image Segmentation
-
-**POST** `/v1/image/segment_batch`
-
-Process **multiple images** in a single request for better throughput.
-
-#### Request
-
-```json
+Mask Format (IMPORTANT)
 {
-  "images": [
-    {"url": "https://example.com/img1.jpg"},
-    {"url": "https://example.com/img2.jpg"}
-  ],
-  "texts": ["person", "car"],
+  "size": [height, width],
+  "counts": [12, 5, 33, 9, ...]
+}
+
+
+Row-major simple RLE
+
+❌ NOT COCO compressed
+
+Deterministic and SDK-friendly
+
+Batch Image Segmentation
+POST /v1/image/segment/batch
+
+Text-only batch segmentation.
+
+Request
+{
+  "images": [{ "url": "…" | "b64": "…" }, ...],
+  "texts": ["cat", "dog", null],
   "threshold": 0.5,
   "mask_threshold": 0.5,
-  "output": "rle"
+  "output": "rle" | "png"
 }
-```
 
-#### Parameters
 
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| `images` | `[ImageRef, ...]` | ✅ Yes | - | List of images |
-| `texts` | `[string, ...]` | ✅ Yes | - | Text prompts (one per image) |
-| `threshold` | `float` | ❌ No | `0.5` | Confidence threshold |
-| `mask_threshold` | `float` | ❌ No | `0.5` | Mask threshold |
-| `output` | `"rle"` or `"png"` | ❌ No | `"rle"` | Output format |
+images.length === texts.length
 
-#### Response
-
-```json
+Response
 [
   {
-    "masks": [...],
-    "boxes": [[x1, y1, x2, y2]],
-    "scores": [0.93]
-  },
-  {
-    "masks": [...],
-    "boxes": [[x1, y1, x2, y2]],
-    "scores": [0.88]
+    "masks": [Mask],
+    "boxes": null,
+    "scores": [0.91]
   }
 ]
-```
 
-#### Notes
+Video Segmentation (REST)
 
-- ✅ **High-throughput**
-- ✅ **Single forward pass**
-- ✅ **Best for backend workloads**
+⚠️ REST is non-streaming.
+Real-time = WebRTC UI only.
 
-#### Python Example
+POST /v1/video/track_text
 
-```python
-result = client.image_segment_batch(
-    images=[
-        {"url": "https://example.com/img1.jpg"},
-        {"url": "https://example.com/img2.jpg"}
-    ],
-    texts=["person", "car"]
-)
+Text-based video segmentation (PCS).
 
-for i, res in enumerate(result):
-    print(f"Image {i+1}: {len(res['masks'])} objects")
-```
-
----
-
-## 🎥 VIDEO ENDPOINTS
-
-### 3️⃣ Video Segmentation — Text Prompt (PCS)
-
-**POST** `/v1/video/track_text`
-
-Track **all instances** of a concept through video frames using text prompts.
-
-#### Request
-
-```json
+Request
 {
-  "video": {
-    "url": "https://example.com/video.mp4"
-  },
+  "video": { "url": "…" | "b64": "…" },
   "text": "person",
   "max_frames": 50
 }
-```
 
-#### Parameters
-
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| `video` | `VideoRef` | ✅ Yes | - | Video URL or base64 |
-| `text` | `string` | ✅ Yes | - | Text prompt |
-| `max_frames` | `integer` | ❌ No | `50` | Maximum frames to process |
-
-#### Response
-
-```json
+Response
 {
   "frames": [
     {
       "frame_idx": 0,
-      "object_ids": [1, 2],
-      "boxes": [[x1, y1, x2, y2], ...],
-      "masks": [...]
-    },
-    {
-      "frame_idx": 1,
-      "object_ids": [1, 2],
-      "boxes": [[x1, y1, x2, y2], ...],
-      "masks": [...]
+      "object_ids": [1],
+      "masks": [Mask]
     }
   ]
 }
-```
 
-#### Notes
+POST /v1/video/track_points
 
-- ✅ **Uses `Sam3VideoModel`**
-- ✅ **Tracks all instances automatically**
-- ✅ **Best quality when video is preloaded**
+Multi-object visual tracking (PVS).
 
-#### Python Example
+Request
+{
+  "video": { "url": "…" | "b64": "…" },
+  "objects": [
+    {
+      "id": 1,
+      "points": [[x, y]],
+      "labels": [1]
+    }
+  ],
+  "max_frames": 50
+}
 
-```python
-result = client.video_track_text(
-    video_url="https://example.com/video.mp4",
-    text="person",
-    max_frames=100
-)
+Response
+{
+  "frames": [
+    {
+      "frame_idx": 0,
+      "object_ids": [1],
+      "masks": [Mask]
+    }
+  ]
+}
 
-print(f"Tracked through {len(result['frames'])} frames")
-```
 
----
+Notes
 
-### 4️⃣ Video Tracking — Visual Prompts (PVS)
+masks[i] corresponds to object_ids[i]
 
-**POST** `/v1/video/track_points`
+Object IDs are preserved across frames
 
-**Multi-object tracking** with stable IDs across frames using point prompts.
+WebRTC (UI-Only)
 
-#### Request
+❌ Not part of REST API
 
-```json
+❌ Not documented for SDKs
+
+✅ Available via Gradio UI
+
+Used for low-latency interactive demos only
+
+Guarantees
+
+Deterministic outputs
+
+No hidden endpoints
+
+No UI endpoints exposed as API
+
+SAM3-native semantics (PCS / PVS)
+
+ZeroGPU + H200 safe
+
+Stable response shapes
+
+Common Gotchas (Document This)
+
+❗ Use *.hf.space base URL
+
+❗ Batch endpoint is `/segment/b
+
+WHERES MY FULL DROP IN
+
+Got it — you want the FULL, COPY-PASTE, SHIP-IT, DROP-IN API DOC.
+No commentary, no gaps, no “see above”.
+Below is the canonical contract that exactly matches your final codebase.
+
+You can paste this into:
+
+API.md
+
+Hugging Face Space “About”
+
+README
+
+OpenAPI generator input (easy to convert)
+
+SAM3 Segmentation API — Clean Drop-In Spec (v1)
+
+Production-ready REST API for image & video segmentation using Meta SAM3.
+
+Base URL
+https://<SPACE_NAME>.hf.space
+
+
+❗ Important
+
+Do NOT use huggingface.co/spaces/...
+
+Use the .hf.space domain for API calls
+
+Authentication (Optional)
+
+If the Space is private:
+
+Authorization: Bearer <HF_TOKEN>
+
+Content Type
+Content-Type: application/json
+
+Health
+GET /v1/health
+Response
+{
+  "ok": true,
+  "model_loaded": true,
+  "device": "cuda"
+}
+
+Image Segmentation (Unified)
+POST /v1/image/segment
+
+Single endpoint supporting:
+
+text prompts
+
+point prompts
+
+box prompts
+
+mixed prompts
+
+instance + semantic segmentation
+
+Request
+{
+  "image": {
+    "url": "https://example.com/image.jpg"
+    // OR
+    // "b64": "<base64-encoded-image>"
+  },
+
+  "text": "string | null",
+
+  "points": [[x, y], ...] | null,
+  "point_labels": [1 | 0, ...] | null,
+
+  "boxes": [[x1, y1, x2, y2], ...] | null,
+  "box_labels": [1 | 0, ...] | null,
+
+  "multimask": false,
+  "threshold": 0.5,
+  "mask_threshold": 0.5,
+  "return_semantic": false,
+
+  "output": "rle" | "png"
+}
+
+Prompt Rules
+
+1 = foreground
+
+0 = background
+
+Points and boxes may be combined
+
+If no spatial prompts are provided, text-only segmentation (PCS) is used
+
+Response
+{
+  "masks": [Mask],
+  "boxes": [[x1, y1, x2, y2]] | null,
+  "scores": [0.97, 0.88] | null,
+  "semantic_mask": Mask | null
+}
+
+Mask Format (IMPORTANT)
+{
+  "size": [height, width],
+  "counts": [12, 5, 33, 9, ...]
+}
+
+Mask Notes
+
+Simple row-major run-length encoding
+
+❌ NOT COCO compressed RLE
+
+Deterministic & SDK-friendly
+
+Same format for image and video
+
+Batch Image Segmentation
+POST /v1/image/segment/batch
+
+Text-only batch segmentation.
+
+Request
+{
+  "images": [
+    { "url": "https://example.com/img1.jpg" },
+    { "url": "https://example.com/img2.jpg" }
+  ],
+  "texts": ["cat", "dog"],
+  "threshold": 0.5,
+  "mask_threshold": 0.5,
+  "output": "rle" | "png"
+}
+
+
+❗ images.length === texts.length
+
+Response
+[
+  {
+    "masks": [Mask],
+    "boxes": null,
+    "scores": [0.92]
+  }
+]
+
+Video Segmentation (REST — Non-Streaming)
+
+⚠️ REST endpoints are offline / batch only
+Real-time streaming is UI-only (WebRTC)
+
+Text-Based Video Segmentation (PCS)
+POST /v1/video/track_text
+Request
+{
+  "video": {
+    "url": "https://example.com/video.mp4"
+    // OR
+    // "b64": "<base64-encoded-video>"
+  },
+  "text": "person",
+  "max_frames": 50
+}
+
+Response
+{
+  "frames": [
+    {
+      "frame_idx": 0,
+      "object_ids": [1],
+      "masks": [Mask]
+    }
+  ]
+}
+
+Point-Based Video Tracking (PVS)
+POST /v1/video/track_points
+Request
 {
   "video": {
     "url": "https://example.com/video.mp4"
@@ -298,243 +386,74 @@ print(f"Tracked through {len(result['frames'])} frames")
   "objects": [
     {
       "id": 1,
-      "points": [[210, 350]],
-      "labels": [1]
-    },
-    {
-      "id": 2,
-      "points": [[420, 180]],
+      "points": [[x, y]],
       "labels": [1]
     }
   ],
-  "max_frames": 180
+  "max_frames": 50
 }
-```
 
-#### Parameters
-
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| `video` | `VideoRef` | ✅ Yes | - | Video URL or base64 |
-| `objects` | `[VideoObjectPrompt, ...]` | ✅ Yes | - | Objects to track |
-| `max_frames` | `integer` | ❌ No | `0` | Max frames (0 = all frames) |
-
-**VideoObjectPrompt:**
-
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| `id` | `integer` | ✅ Yes | Unique object ID (≥1) |
-| `points` | `[[x, y], ...]` | ✅ Yes | Point coordinates |
-| `labels` | `[1, 0, ...]` | ✅ Yes | 1=foreground, 0=background |
-
-#### Response
-
-```json
+Response
 {
   "frames": [
     {
       "frame_idx": 0,
-      "masks": {
-        "1": "...",
-        "2": "..."
-      }
-    },
-    {
-      "frame_idx": 1,
-      "masks": {
-        "1": "...",
-        "2": "..."
-      }
+      "object_ids": [1],
+      "masks": [Mask]
     }
   ]
 }
-```
 
-#### Notes
+Video Notes
 
-- ✅ **Uses `Sam3TrackerVideoModel`**
-- ✅ **Multi-object tracking**
-- ✅ **Stable object IDs across frames**
+masks[i] corresponds to object_ids[i]
 
-#### Python Example
+Object IDs are preserved across frames
 
-```python
-result = client.video_track_points(
-    video_url="https://example.com/video.mp4",
-    objects=[
-        {"id": 1, "points": [[210, 350]], "labels": [1]},
-        {"id": 2, "points": [[420, 180]], "labels": [1]}
-    ],
-    max_frames=180
-)
+Output masks are resized to original video resolution
 
-print(f"Tracked {len(result['frames'])} frames")
-```
+WebRTC (UI-Only)
 
----
+❌ Not part of REST API
 
-## ❤️ HEALTH CHECK
+❌ Not available via SDKs
 
-### Health Check
+✅ Available in Gradio UI
 
-**GET** `/v1/health`
+Used for low-latency interactive demos only
 
-Check service status and loaded models.
+Guarantees
 
-#### Response
+Deterministic outputs
 
-```json
-{
-  "ok": true,
-  "model_loaded": true,
-  "device": "cuda",
-  "models_cached": ["image_text", "image_tracker"]
-}
-```
+Stable response shapes
 
-#### Python Example
+No hidden endpoints
 
-```python
-health = client.health()
-print(f"Service OK: {health['ok']}")
-print(f"Models loaded: {health['models_cached']}")
-```
+No UI endpoints exposed as REST
 
----
+SAM3-native PCS / PVS behavior
 
-## 📡 STREAMING (EXPERIMENTAL)
+ZeroGPU & H200 optimized
 
-### Real-Time Streaming (WebRTC)
+SDK-safe (Python & TypeScript)
 
-Implemented via **Gradio WebRTC / FastRTC**.
+Common Gotchas (READ THIS)
 
-#### Characteristics
+❗ Always use *.hf.space base URL
 
-- ✅ **Frame-by-frame inference**
-- ✅ **Low latency**
-- ⚠️ **Reduced quality vs preloaded video**
-- ⚠️ **No future-frame heuristics**
+❗ Batch endpoint is /segment/batch (not _batch)
 
-#### Best Practices
+❗ RLE is simple, not COCO compressed
 
-1. **Segment every K frames** (e.g., every 5-10 frames)
-2. **Propagate masks between frames**
-3. **Use fixed input resolution**
+❗ REST ≠ streaming
 
----
+❗ WebRTC is UI-only
 
-## ❌ EXCLUDED ENDPOINTS (UI-ONLY)
+Versioning
+v1 (stable)
 
-These endpoints are **hidden from the API** and exist only for browser interactions:
 
-- ❌ `/process_image_tracker_wrapper`
-- ❌ `/on_video_upload`
-- ❌ `/add_point_video_preview`
-- ❌ `/reset_tracking_view`
-- ❌ `/lambda`, `/lambda_*`
+Breaking changes will increment the version.
 
-**Do not use these endpoints programmatically.** They are marked with `api_name=False` in Gradio.
-
----
-
-## 🧠 Design Guarantees
-
-✅ **No SelectData in APIs** — All APIs use explicit structured inputs  
-✅ **Explicit structured inputs** — Pydantic models for validation  
-✅ **Deterministic behavior** — Same input → same output  
-✅ **SDK-friendly** — Type-safe clients for Python and TypeScript  
-✅ **SAM3-aligned terminology** — Matches Meta's official naming  
-✅ **Backward-compatible versioning** — `/v1/` prefix for future versions  
-
----
-
-## 🏁 Recommended Endpoints
-
-For **95% of use cases**, use these two endpoints:
-
-1. **`POST /v1/image/segment`** — Unified image segmentation
-2. **`POST /v1/video/track_points`** — Multi-object video tracking
-
-These expose the full power of SAM3 with clean, composable APIs.
-
----
-
-## 📚 Common Patterns
-
-### Pattern 1: Text-Only Segmentation
-
-```python
-result = client.image_segment(
-    image_url="https://example.com/image.jpg",
-    text="cat"
-)
-```
-
-### Pattern 2: Point-Based Refinement
-
-```python
-result = client.image_segment(
-    image_url="https://example.com/image.jpg",
-    points=[[500, 375], [520, 390]],
-    point_labels=[1, 0]  # Include first, exclude second
-)
-```
-
-### Pattern 3: Box-Based Exclusion
-
-```python
-result = client.image_segment(
-    image_url="https://example.com/image.jpg",
-    text="person",
-    boxes=[[100, 100, 200, 200]],
-    box_labels=[0]  # Exclude this region
-)
-```
-
-### Pattern 4: Mixed Prompts
-
-```python
-result = client.image_segment(
-    image_url="https://example.com/image.jpg",
-    text="handle",
-    points=[[210, 350]],
-    point_labels=[1],
-    boxes=[[40, 183, 318, 204]],
-    box_labels=[0]
-)
-```
-
-### Pattern 5: Batch Processing
-
-```python
-results = client.image_segment_batch(
-    images=[
-        {"url": "https://example.com/img1.jpg"},
-        {"url": "https://example.com/img2.jpg"},
-        {"url": "https://example.com/img3.jpg"}
-    ],
-    texts=["person", "car", "bicycle"]
-)
-```
-
----
-
-## 🔗 Additional Resources
-
-- **OpenAPI Specification**: `/openapi.json`
-- **Swagger UI**: `/docs`
-- **ReDoc**: `/redoc`
-- **Python SDK**: `sam3_client.py`
-- **TypeScript SDK**: `sam3Client.ts`
-
----
-
-## 📞 Support
-
-- **GitHub Issues**: [Report bugs](https://github.com/daveyRI/SAM4/issues)
-- **Hugging Face Discussions**: [Ask questions](https://huggingface.co/spaces/daveyRI/SAM4/discussions)
-- **Email**: support@example.com
-
----
-
-**Built with ❤️ using SAM3, FastAPI, and Gradio**
+END OF SPEC
