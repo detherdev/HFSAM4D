@@ -228,16 +228,48 @@ class Sam3Client:
         r.raise_for_status()
         return r.json()
 
-    def video_track_text(self, req: VideoTrackTextRequest) -> Dict[str, Any]:
+    def video_track_text(
+        self,
+        video_url: Optional[str] = None,
+        video_path: Optional[str] = None,
+        text: str = "",
+        max_frames: int = 50
+    ) -> Dict[str, Any]:
         """
         Track objects in video using text prompt.
         
         Args:
-            req: Video text tracking request
+            video_url: URL to video (either this or video_path required)
+            video_path: Path to local video file
+            text: Text prompt describing objects to track
+            max_frames: Maximum number of frames to process
             
         Returns:
-            Per-frame tracking results
+            Per-frame tracking results with masks, boxes, scores
+            
+        Example:
+            result = client.video_track_text(
+                video_url="https://example.com/video.mp4",
+                text="person",
+                max_frames=100
+            )
+            print(f"Tracked through {len(result['frames'])} frames")
         """
+        # Build video reference
+        if video_url:
+            video_ref = VideoRef(url=video_url)
+        elif video_path:
+            video_ref = VideoRef(b64=self._video_to_b64(video_path))
+        else:
+            raise ValueError("Either video_url or video_path must be provided")
+        
+        # Build request
+        req = VideoTrackTextRequest(
+            video=video_ref,
+            text=text,
+            max_frames=max_frames
+        )
+        
         r = self.s.post(
             f"{self.base_url}/v1/video/track_text",
             json=req.model_dump(exclude_none=True),
@@ -246,16 +278,57 @@ class Sam3Client:
         r.raise_for_status()
         return r.json()
 
-    def video_track_points(self, req: VideoTrackPointsRequest) -> Dict[str, Any]:
+    def video_track_points(
+        self,
+        video_url: Optional[str] = None,
+        video_path: Optional[str] = None,
+        objects: List[Dict[str, Any]] = None,
+        max_frames: int = 0
+    ) -> Dict[str, Any]:
         """
         Track multiple objects in video using point prompts.
         
         Args:
-            req: Video point tracking request
+            video_url: URL to video (either this or video_path required)
+            video_path: Path to local video file
+            objects: List of objects to track, each with:
+                - id: Unique object ID (int, ≥1)
+                - points: [[x, y], ...] coordinates
+                - labels: [1, 0, ...] (1=foreground, 0=background)
+            max_frames: Maximum frames to process (0 = all frames)
             
         Returns:
             Per-frame tracking results for all objects
+            
+        Example:
+            result = client.video_track_points(
+                video_url="https://example.com/video.mp4",
+                objects=[
+                    {"id": 1, "points": [[210, 350]], "labels": [1]},
+                    {"id": 2, "points": [[420, 180]], "labels": [1]}
+                ],
+                max_frames=180
+            )
+            print(f"Tracked {len(result['frames'])} frames")
         """
+        # Build video reference
+        if video_url:
+            video_ref = VideoRef(url=video_url)
+        elif video_path:
+            video_ref = VideoRef(b64=self._video_to_b64(video_path))
+        else:
+            raise ValueError("Either video_url or video_path must be provided")
+        
+        # Convert objects to Pydantic models
+        object_prompts = [VideoObjectPrompt(**obj) for obj in (objects or [])]
+        
+        # Build request
+        req = VideoTrackPointsRequest(
+            video=video_ref,
+            objects=object_prompts,
+            max_frames=max_frames
+        )
+        
         r = self.s.post(
             f"{self.base_url}/v1/video/track_points",
             json=req.model_dump(exclude_none=True),
@@ -263,6 +336,12 @@ class Sam3Client:
         )
         r.raise_for_status()
         return r.json()
+    
+    @staticmethod
+    def _video_to_b64(video_path: str) -> str:
+        """Convert local video file to base64."""
+        with open(video_path, "rb") as f:
+            return base64.b64encode(f.read()).decode("utf-8")
 
 
 # Example usage

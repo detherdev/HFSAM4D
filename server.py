@@ -16,8 +16,9 @@ import spaces
 from app import demo
 
 # Import API functions
-from sam3_api import image_segment_api, image_segment_batch_api
+from sam3_api import image_segment_api, image_segment_batch_api, video_track_text_api, video_track_points_api
 from sam3_core import MODELS, device
+import cv2
 
 # ============================================================================
 # H200 Performance Optimizations
@@ -91,6 +92,36 @@ class HealthResponse(BaseModel):
     device: str
     models_cached: List[str]
 
+class VideoObjectPrompt(BaseModel):
+    """Object prompt for video tracking."""
+    id: int = Field(..., ge=1, description="Unique object ID (≥1)")
+    points: List[List[int]] = Field(..., min_length=1, description="[[x,y],...] coordinates")
+    labels: List[int] = Field(..., min_length=1, description="1=foreground, 0=background")
+
+class VideoTrackTextRequest(BaseModel):
+    """Request for text-based video tracking."""
+    video: VideoRef
+    text: str = Field(..., description="Text prompt")
+    max_frames: int = Field(50, ge=1, description="Maximum frames to process")
+
+class VideoTrackPointsRequest(BaseModel):
+    """Request for point-based video tracking."""
+    video: VideoRef
+    objects: List[VideoObjectPrompt] = Field(..., min_length=1, description="Objects to track")
+    max_frames: int = Field(0, ge=0, description="Max frames (0 = all frames)")
+
+class VideoFrameOutput(BaseModel):
+    """Output for a single video frame."""
+    frame_idx: int
+    object_ids: Optional[List[int]] = None
+    boxes: Optional[List[List[int]]] = None
+    scores: Optional[List[float]] = None
+    masks: Optional[Dict[str, Any]] = None
+
+class VideoTrackResponse(BaseModel):
+    """Response from video tracking."""
+    frames: List[VideoFrameOutput]
+
 # ============================================================================
 # Helper Functions
 # ============================================================================
@@ -105,6 +136,41 @@ def _load_image(ref: ImageRef) -> Image.Image:
         raw = base64.b64decode(ref.b64)
         return Image.open(io.BytesIO(raw)).convert("RGB")
     raise ValueError("image.url or image.b64 required")
+
+def _load_video(ref: VideoRef) -> List[np.ndarray]:
+    """Load video frames from URL or base64."""
+    import tempfile
+    
+    # Download or decode video to temp file
+    if ref.url:
+        r = requests.get(ref.url, timeout=60)
+        r.raise_for_status()
+        video_bytes = r.content
+    elif ref.b64:
+        video_bytes = base64.b64decode(ref.b64)
+    else:
+        raise ValueError("video.url or video.b64 required")
+    
+    # Save to temp file
+    with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as f:
+        f.write(video_bytes)
+        temp_path = f.name
+    
+    # Extract frames
+    cap = cv2.VideoCapture(temp_path)
+    frames = []
+    while cap.isOpened():
+        ret, frame = cap.read()
+        if not ret:
+            break
+        frames.append(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+    cap.release()
+    
+    # Clean up temp file
+    import os
+    os.unlink(temp_path)
+    
+    return frames
 
 def _mask_to_rle(mask: np.ndarray) -> Dict[str, Any]:
     """Convert mask to COCO-style RLE (simple format)."""
@@ -304,6 +370,109 @@ def image_segment_batch(req: ImageSegmentBatchRequest):
         
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Batch segmentation failed: {str(e)}")
+
+@spaces.GPU
+@app.post("/v1/video/track_text", response_model=VideoTrackResponse, tags=["Video"])
+def video_track_text(req: VideoTrackTextRequest):
+    """
+    Text-based video tracking (PCS - Promptable Class Segmentation).
+    
+    Track all instances of a concept through video frames using text prompts.
+    Uses Sam3VideoModel for high-quality tracking.
+    """
+    try:
+        # Load video frames
+        frames = _load_video(req.video)
+        
+        # Run video tracking
+        outputs = video_track_text_api(
+            video_frames=frames,
+            text=req.text,
+            max_frames=req.max_frames
+        )
+        
+        # Convert outputs to response format
+        frame_outputs = []
+        for frame_idx, frame_data in outputs.items():
+            # Extract object IDs, boxes, scores, masks
+            object_ids = frame_data.get("object_ids")
+            boxes = frame_data.get("boxes")
+            scores = frame_data.get("scores")
+            masks = frame_data.get("masks")
+            
+            # Convert to lists if needed
+            if boxes is not None and hasattr(boxes, "tolist"):
+                boxes = boxes.tolist()
+            if scores is not None and hasattr(scores, "tolist"):
+                scores = scores.tolist()
+            if object_ids is not None and hasattr(object_ids, "tolist"):
+                object_ids = object_ids.tolist()
+            
+            frame_outputs.append({
+                "frame_idx": frame_idx,
+                "object_ids": object_ids,
+                "boxes": boxes,
+                "scores": scores,
+                "masks": masks
+            })
+        
+        return {"frames": frame_outputs}
+        
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Video tracking failed: {str(e)}")
+
+@spaces.GPU
+@app.post("/v1/video/track_points", response_model=VideoTrackResponse, tags=["Video"])
+def video_track_points(req: VideoTrackPointsRequest):
+    """
+    Point-based video tracking (PVS - Promptable Video Segmentation).
+    
+    Multi-object tracking with stable IDs across frames using point prompts.
+    Uses Sam3TrackerVideoModel for precise object tracking.
+    """
+    try:
+        # Load video frames
+        frames = _load_video(req.video)
+        
+        # Convert objects to API format
+        objects = [
+            {
+                "id": obj.id,
+                "points": obj.points,
+                "labels": obj.labels
+            }
+            for obj in req.objects
+        ]
+        
+        # Run video tracking
+        results = video_track_points_api(
+            video_frames=frames,
+            objects=objects,
+            max_frames=req.max_frames if req.max_frames > 0 else None
+        )
+        
+        # Convert results to response format
+        frame_outputs = []
+        for frame_idx, masks in results.items():
+            # Convert masks to dict keyed by object ID
+            masks_dict = {}
+            for obj_id, mask in enumerate(masks, start=1):
+                if hasattr(mask, "cpu"):
+                    mask = mask.cpu().numpy()
+                masks_dict[str(obj_id)] = _mask_to_rle(mask)
+            
+            frame_outputs.append({
+                "frame_idx": frame_idx,
+                "masks": masks_dict,
+                "object_ids": list(range(1, len(masks) + 1)),
+                "boxes": None,
+                "scores": None
+            })
+        
+        return {"frames": frame_outputs}
+        
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Video tracking failed: {str(e)}")
 
 # ============================================================================
 # Mount Gradio UI
