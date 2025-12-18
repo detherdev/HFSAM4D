@@ -1,3 +1,23 @@
+---
+title: SAM3 Segmentation API
+emoji: 🎯
+colorFrom: blue
+colorTo: purple
+sdk: gradio
+sdk_version: "5.9.1"
+app_file: server.py
+pinned: false
+license: apache-2.0
+short_description: SAM3 segmentation with REST API + interactive UI
+tags:
+  - computer-vision
+  - image-segmentation
+  - video-tracking
+  - sam3
+  - fastapi
+  - zero-gpu
+---
+
 # 🚀 SAM3 Segmentation API
 
 **Production-ready API for Meta's Segment Anything Model 3 (SAM3)**
@@ -24,8 +44,8 @@
 ```python
 from sam3_client import Sam3Client
 
-# Initialize client
-client = Sam3Client("https://huggingface.co/spaces/daveyRI/SAM4")
+# Initialize client (use the .hf.space domain for API access)
+client = Sam3Client("https://daveyri-sam4.hf.space")
 
 # Segment by text
 result = client.image_segment(
@@ -52,7 +72,7 @@ result = client.image_segment(
 ### Using cURL
 
 ```bash
-curl -X POST "https://huggingface.co/spaces/daveyRI/SAM4/v1/image/segment" \
+curl -X POST "https://daveyri-sam4.hf.space/v1/image/segment" \
   -H "Content-Type: application/json" \
   -d '{
     "image": {"url": "https://example.com/image.jpg"},
@@ -81,13 +101,14 @@ result = client.predict(
 
 ### Base URL
 ```
-https://huggingface.co/spaces/daveyRI/SAM4
+https://daveyri-sam4.hf.space
 ```
 
 ### Interactive Documentation
-- **Swagger UI**: [/docs](https://huggingface.co/spaces/daveyRI/SAM4/docs)
-- **ReDoc**: [/redoc](https://huggingface.co/spaces/daveyRI/SAM4/redoc)
-- **OpenAPI JSON**: [/openapi.json](https://huggingface.co/spaces/daveyRI/SAM4/openapi.json)
+- **Swagger UI**: [/docs](https://daveyri-sam4.hf.space/docs)
+- **ReDoc**: [/redoc](https://daveyri-sam4.hf.space/redoc)
+- **OpenAPI JSON**: [/openapi.json](https://daveyri-sam4.hf.space/openapi.json)
+- **Gradio UI**: [/ui](https://daveyri-sam4.hf.space/ui)
 
 ### Core Endpoints
 
@@ -253,12 +274,11 @@ Optimized for **H200 GPU** with:
 ## 🎨 Interactive UI
 
 Access the Gradio-powered web interface at:
-**https://huggingface.co/spaces/daveyRI/SAM4**
+**https://daveyri-sam4.hf.space/ui**
 
 Features:
 - 🖼️ Image segmentation with text prompts
 - 🖱️ Interactive point-based segmentation
-- 📦 Box-based segmentation
 - 🎥 Video tracking with text prompts
 - 🎯 Multi-object video tracking
 
@@ -270,7 +290,7 @@ If the Space is private, use a Hugging Face token:
 from sam3_client import Sam3Client
 
 client = Sam3Client(
-    "https://huggingface.co/spaces/daveyRI/SAM4",
+    "https://daveyri-sam4.hf.space",
     api_key="hf_..."
 )
 ```
@@ -373,8 +393,10 @@ Apache 2.0 License - see [LICENSE](LICENSE) for details.
 ## 🔗 Links
 
 - **Hugging Face Space**: https://huggingface.co/spaces/daveyRI/SAM4
-- **API Documentation**: https://huggingface.co/spaces/daveyRI/SAM4/docs
-- **OpenAPI Spec**: https://huggingface.co/spaces/daveyRI/SAM4/openapi.json
+- **API Base URL**: https://daveyri-sam4.hf.space
+- **API Documentation**: https://daveyri-sam4.hf.space/docs
+- **Gradio UI**: https://daveyri-sam4.hf.space/ui
+- **OpenAPI Spec**: https://daveyri-sam4.hf.space/openapi.json
 - **Meta SAM3**: https://ai.meta.com/sam3
 
 ---
