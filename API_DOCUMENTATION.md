@@ -1,655 +1,540 @@
-# Python API Documentation for daveyRI/SAM4
+# 🚀 SAM3 Segmentation API — Complete Specification (v1)
 
-## Overview
-This document describes all available API endpoints in your SAM4 Hugging Face Space. The application provides 8 API endpoints for image and video segmentation using SAM3 models.
+## Base URL
 
-## Installation
+```
+https://huggingface.co/spaces/daveyRI/SAM4
+```
 
-1. Install the Python client if you don't already have it installed:
+## API Version
+
+**v1**
+
+---
+
+## 🔹 Overview
+
+This API provides **promptable segmentation and tracking** using Meta's **SAM3 model**.
+
+### Supported Prompt Types
+
+- ✅ **Text prompts** (open-vocabulary)
+- ✅ **Point prompts** (positive / negative)
+- ✅ **Box prompts** (positive / negative)
+- ✅ **Combined prompts** (mix all types)
+- ✅ **Image & video inputs**
+
+### Supported Outputs
+
+- ✅ **Instance masks** (RLE or PNG)
+- ✅ **Bounding boxes**
+- ✅ **Confidence scores**
+- ✅ **(Optional) semantic segmentation**
+- ✅ **Video object tracking**
+
+---
+
+## 🔹 Authentication
+
+If the Space is **private**, use a Hugging Face token:
+
+```python
+from sam3_client import Sam3Client
+
+client = Sam3Client(
+    "https://huggingface.co/spaces/daveyRI/SAM4",
+    api_key="hf_..."
+)
+```
+
+---
+
+## 📸 IMAGE ENDPOINTS
+
+### 1️⃣ Image Segmentation — Unified Prompt API (⭐ Recommended)
+
+**POST** `/v1/image/segment`
+
+This is the **primary endpoint** for all image segmentation tasks.
+
+#### Request
+
+```json
+{
+  "image": {
+    "url": "https://example.com/image.jpg"
+  },
+  "text": "handle",
+  "points": [[210, 350]],
+  "point_labels": [1],
+  "boxes": [[40, 183, 318, 204]],
+  "box_labels": [0],
+  "multimask": false,
+  "threshold": 0.5,
+  "mask_threshold": 0.5,
+  "return_semantic": false,
+  "output": "rle"
+}
+```
+
+#### Parameters
+
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `image` | `ImageRef` | ✅ Yes | - | Image URL or base64 |
+| `text` | `string` | ❌ No | `null` | Text prompt (e.g., "cat", "person") |
+| `points` | `[[x, y], ...]` | ❌ No | `null` | Point coordinates |
+| `point_labels` | `[1, 0, ...]` | ❌ No | `null` | 1=foreground, 0=background |
+| `boxes` | `[[x1,y1,x2,y2], ...]` | ❌ No | `null` | Bounding boxes (XYXY format) |
+| `box_labels` | `[1, 0, ...]` | ❌ No | `null` | 1=include, 0=exclude |
+| `multimask` | `boolean` | ❌ No | `false` | Return multiple masks for ambiguity |
+| `threshold` | `float` | ❌ No | `0.5` | Confidence threshold (0.0-1.0) |
+| `mask_threshold` | `float` | ❌ No | `0.5` | Mask binarization threshold (0.0-1.0) |
+| `return_semantic` | `boolean` | ❌ No | `false` | Return semantic segmentation mask |
+| `output` | `"rle"` or `"png"` | ❌ No | `"rle"` | Output format |
+
+#### Response
+
+```json
+{
+  "masks": [...],
+  "boxes": [[x1, y1, x2, y2]],
+  "scores": [0.93, 0.88],
+  "semantic_mask": null
+}
+```
+
+#### Notes
+
+- ✅ **Text + visual prompts combined**
+- ✅ **Supports negative exclusion**
+- ✅ **Matches SAM3 design exactly**
+- ✅ **Uses `Sam3Model` for text, `Sam3TrackerModel` for points/boxes**
+
+#### Python Example
+
+```python
+from sam3_client import Sam3Client
+
+client = Sam3Client("https://huggingface.co/spaces/daveyRI/SAM4")
+
+result = client.image_segment(
+    image_url="https://example.com/image.jpg",
+    text="cat",
+    points=[[500, 375]],
+    point_labels=[1]
+)
+
+print(f"Found {len(result['masks'])} masks")
+```
+
+#### cURL Example
 
 ```bash
-pip install gradio_client
-```
-
-2. Find the API endpoint below corresponding to your desired function in the app. Copy the code snippet, replacing the placeholder values with your own input data. If this is a private Space, you may need to pass your Hugging Face token as well. [Read more](https://www.gradio.app/guides/getting-started-with-the-python-client#connecting-to-a-hugging-face-space).
-
----
-
-## API Endpoints: 12+ (Updated with Full Feature Parity)
-
-### API Name: `/process_image_text`
-
-**Description:** Segment objects in an image using a text description. The model will find all instances matching the text prompt.
-
-```python
-from gradio_client import Client, handle_file
-
-client = Client("daveyRI/SAM4")
-result = client.predict(
-    image=handle_file('https://raw.githubusercontent.com/gradio-app/gradio/main/test/test_files/bus.png'),
-    text_prompt="cat",
-    threshold=0.5,
-    mask_threshold=0.5,
-    api_name="/process_image_text"
-)
-print(result)
-```
-
-**Accepts 4 parameters:**
-
-- **image:**
-  - Type: `dict(path: str | None, url: str | None, size: int | None, orig_name: str | None, mime_type: str | None, is_stream: bool, meta: dict(str, Any))`
-  - Required: Yes
-  - Description: The input image. For input, either `path` or `url` must be provided.
-
-- **text_prompt:**
-  - Type: `str`
-  - Required: Yes
-  - Description: Text description of objects to segment (e.g., "cat", "wheel", "person")
-
-- **threshold:**
-  - Type: `float`
-  - Default: `0.5`
-  - Range: `0.0` to `1.0`
-  - Description: Confidence threshold for object detection
-
-- **mask_threshold:**
-  - Type: `float`
-  - Default: `0.5`
-  - Range: `0.0` to `1.0`
-  - Description: Threshold for mask binarization
-
-**Returns tuple of 2 elements:**
-
-- **[0]:** 
-  - Type: `dict(path: str | None, url: str | None, size: int | None, orig_name: str | None, mime_type: str | None, is_stream: bool, meta: dict(str, Any))`
-  - Description: The segmented image with masks overlaid
-
-- **[1]:**
-  - Type: `str`
-  - Description: Details about detected objects (count and scores)
-
----
-
-### API Name: `/process_image_tracker_wrapper`
-
-**Description:** Segment objects in an image by clicking on them. Supports multiple clicks to refine the selection. This is a wrapper that handles click events.
-
-```python
-from gradio_client import Client, handle_file
-
-client = Client("daveyRI/SAM4")
-result = client.predict(
-    image=handle_file('https://raw.githubusercontent.com/gradio-app/gradio/main/test/test_files/bus.png'),
-    evt={"index": [100, 200]},  # Click coordinates
-    points_state=[],
-    labels_state=[],
-    multimask=False,
-    api_name="/process_image_tracker_wrapper"
-)
-print(result)
-```
-
-**Accepts 5 parameters:**
-
-- **image:**
-  - Type: `dict(path: str | None, url: str | None, size: int | None, orig_name: str | None, mime_type: str | None, is_stream: bool, meta: dict(str, Any))`
-  - Required: Yes
-  - Description: The input image with clickable interface
-
-- **evt:**
-  - Type: `gr.SelectData` (dict with `index` key containing [x, y] coordinates)
-  - Required: Yes
-  - Description: Click event data containing coordinates
-
-- **points_state:**
-  - Type: `list[list[int, int]]`
-  - Default: `[]`
-  - Description: List of accumulated click points [[x1, y1], [x2, y2], ...]
-
-- **labels_state:**
-  - Type: `list[int]`
-  - Default: `[]`
-  - Description: List of labels for each point (1 = foreground point)
-
-- **multimask:**
-  - Type: `bool`
-  - Default: `False`
-  - Description: Whether to return multiple masks when handling ambiguous cases
-
-**Returns tuple of 3 elements:**
-
-- **[0]:**
-  - Type: `dict(path: str | None, url: str | None, size: int | None, orig_name: str | None, mime_type: str | None, is_stream: bool, meta: dict(str, Any))`
-  - Description: The segmented image with masks and click points overlaid
-
-- **[1]:**
-  - Type: `list[list[int, int]]`
-  - Description: Updated list of click points
-
-- **[2]:**
-  - Type: `list[int]`
-  - Description: Updated list of labels
-
----
-
-### API Name: `/process_image_tracker_api`
-
-**Description:** API-safe endpoint for image segmentation using point prompts. Accepts points and labels directly as parameters (not through Gradio SelectData events), making it ideal for programmatic access.
-
-```python
-from gradio_client import Client, handle_file
-
-client = Client("daveyRI/SAM4")
-result = client.predict(
-    image=handle_file('https://raw.githubusercontent.com/gradio-app/gradio/main/test/test_files/bus.png'),
-    points=[[100, 200], [150, 250], [200, 300]],  # List of [x, y] coordinates
-    labels=[1, 1, 1],  # List of labels (1=foreground, 0=background)
-    multimask=False,
-    api_name="/process_image_tracker_api"
-)
-print(result)
-```
-
-**Accepts 4 parameters:**
-
-- **image:**
-  - Type: `dict(path: str | None, url: str | None, size: int | None, orig_name: str | None, mime_type: str | None, is_stream: bool, meta: dict(str, Any))`
-  - Required: Yes
-  - Description: The input image
-
-- **points:**
-  - Type: `list[list[int, int]]`
-  - Required: Yes
-  - Description: List of point coordinates in format `[[x1, y1], [x2, y2], ...]`
-  - Example: `[[100, 200], [150, 250]]`
-
-- **labels:**
-  - Type: `list[int]`
-  - Required: Yes
-  - Description: List of labels for each point (1 = foreground point, 0 = background point)
-  - Example: `[1, 1]` for two foreground points
-  - Must match the length of `points`
-
-- **multimask:**
-  - Type: `bool`
-  - Default: `False`
-  - Description: Whether to return multiple masks when handling ambiguous cases. If `True`, returns the best mask based on IoU scores.
-
-**Returns tuple of 3 elements:**
-
-- **[0]:**
-  - Type: `dict(path: str | None, url: str | None, size: int | None, orig_name: str | None, mime_type: str | None, is_stream: bool, meta: dict(str, Any))`
-  - Description: The segmented image with masks and click points overlaid
-
-- **[1]:**
-  - Type: `list[list[int, int]]`
-  - Description: The input points (returned as-is)
-
-- **[2]:**
-  - Type: `list[int]`
-  - Description: The input labels (returned as-is)
-
-**Usage Notes:**
-- This endpoint is designed for API clients that want to pass points directly without using Gradio's interactive SelectData events
-- Points should be provided as a list of [x, y] coordinate pairs
-- Labels must match the number of points provided
-- If `multimask=True` and multiple masks are generated, the function automatically selects the best mask based on IoU scores
-
-**Example with multiple points:**
-
-```python
-result = client.predict(
-    image=handle_file('image.png'),
-    points=[[100, 100], [150, 150], [200, 200]],  # Three points
-    labels=[1, 1, 0],  # First two are foreground, third is background
-    multimask=False,
-    api_name="/process_image_tracker_api"
-)
+curl -X POST "https://huggingface.co/spaces/daveyRI/SAM4/v1/image/segment" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "image": {"url": "https://example.com/image.jpg"},
+    "text": "person",
+    "threshold": 0.5
+  }'
 ```
 
 ---
 
-### API Name: `/process_video_text`
+### 2️⃣ Batch Image Segmentation
 
-**Description:** Track and segment objects in a video using a text description. Processes frames sequentially and outputs a video with segmentation masks.
+**POST** `/v1/image/segment_batch`
 
-```python
-from gradio_client import Client, handle_file
+Process **multiple images** in a single request for better throughput.
 
-client = Client("daveyRI/SAM4")
-result = client.predict(
-    video_path=handle_file('https://github.com/gradio-app/gradio/raw/main/gradio/media_assets/videos/world.mp4'),
-    text_prompt="person",
-    max_frames=50,
-    timeout_seconds=60,
-    api_name="/process_video_text"
-)
-print(result)
+#### Request
+
+```json
+{
+  "images": [
+    {"url": "https://example.com/img1.jpg"},
+    {"url": "https://example.com/img2.jpg"}
+  ],
+  "texts": ["person", "car"],
+  "threshold": 0.5,
+  "mask_threshold": 0.5,
+  "output": "rle"
+}
 ```
 
-**Accepts 4 parameters:**
+#### Parameters
 
-- **video_path:**
-  - Type: `filepath`
-  - Required: Yes
-  - Description: Path to input video file (MP4 format recommended)
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `images` | `[ImageRef, ...]` | ✅ Yes | - | List of images |
+| `texts` | `[string, ...]` | ✅ Yes | - | Text prompts (one per image) |
+| `threshold` | `float` | ❌ No | `0.5` | Confidence threshold |
+| `mask_threshold` | `float` | ❌ No | `0.5` | Mask threshold |
+| `output` | `"rle"` or `"png"` | ❌ No | `"rle"` | Output format |
 
-- **text_prompt:**
-  - Type: `str`
-  - Required: Yes
-  - Description: Text description of objects to track (e.g., "person", "car")
+#### Response
 
-- **max_frames:**
-  - Type: `float`
-  - Default: `50`
-  - Range: `10` to `1000`
-  - Step: `10`
-  - Description: Maximum number of frames to process
+```json
+[
+  {
+    "masks": [...],
+    "boxes": [[x1, y1, x2, y2]],
+    "scores": [0.93]
+  },
+  {
+    "masks": [...],
+    "boxes": [[x1, y1, x2, y2]],
+    "scores": [0.88]
+  }
+]
+```
 
-- **timeout_seconds:**
-  - Type: `Literal[60, 120]`
-  - Default: `60`
-  - Description: Maximum processing time in seconds (60s for short clips, 120s for complex tasks)
+#### Notes
 
-**Returns tuple of 2 elements:**
+- ✅ **High-throughput**
+- ✅ **Single forward pass**
+- ✅ **Best for backend workloads**
 
-- **[0]:**
-  - Type: `filepath`
-  - Description: Path to output video with segmentation masks applied
+#### Python Example
 
-- **[1]:**
-  - Type: `str`
-  - Description: Processing status message
+```python
+result = client.image_segment_batch(
+    images=[
+        {"url": "https://example.com/img1.jpg"},
+        {"url": "https://example.com/img2.jpg"}
+    ],
+    texts=["person", "car"]
+)
+
+for i, res in enumerate(result):
+    print(f"Image {i+1}: {len(res['masks'])} objects")
+```
 
 ---
 
-### API Name: `/on_video_upload`
+## 🎥 VIDEO ENDPOINTS
 
-**Description:** Handles video upload event. Extracts the first frame and resets tracking state. Called automatically when a video is uploaded.
+### 3️⃣ Video Segmentation — Text Prompt (PCS)
 
-```python
-from gradio_client import Client, handle_file
+**POST** `/v1/video/track_text`
 
-client = Client("daveyRI/SAM4")
-result = client.predict(
-    video_path=handle_file('https://github.com/gradio-app/gradio/raw/main/gradio/media_assets/videos/world.mp4'),
-    api_name="/on_video_upload"
-)
-print(result)
+Track **all instances** of a concept through video frames using text prompts.
+
+#### Request
+
+```json
+{
+  "video": {
+    "url": "https://example.com/video.mp4"
+  },
+  "text": "person",
+  "max_frames": 50
+}
 ```
 
-**Accepts 1 parameter:**
+#### Parameters
 
-- **video_path:**
-  - Type: `filepath`
-  - Required: Yes
-  - Description: Path to uploaded video file
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `video` | `VideoRef` | ✅ Yes | - | Video URL or base64 |
+| `text` | `string` | ✅ Yes | - | Text prompt |
+| `max_frames` | `integer` | ❌ No | `50` | Maximum frames to process |
 
-**Returns tuple of 3 elements:**
+#### Response
 
-- **[0]:**
-  - Type: `numpy.ndarray` or `None`
-  - Description: First frame of the video as RGB array
+```json
+{
+  "frames": [
+    {
+      "frame_idx": 0,
+      "object_ids": [1, 2],
+      "boxes": [[x1, y1, x2, y2], ...],
+      "masks": [...]
+    },
+    {
+      "frame_idx": 1,
+      "object_ids": [1, 2],
+      "boxes": [[x1, y1, x2, y2], ...],
+      "masks": [...]
+    }
+  ]
+}
+```
 
-- **[1]:**
-  - Type: `list[list[int, int]]`
-  - Description: Empty list for tracking points (reset state)
+#### Notes
 
-- **[2]:**
-  - Type: `list[int]`
-  - Description: Empty list for tracking labels (reset state)
+- ✅ **Uses `Sam3VideoModel`**
+- ✅ **Tracks all instances automatically**
+- ✅ **Best quality when video is preloaded**
+
+#### Python Example
+
+```python
+result = client.video_track_text(
+    video_url="https://example.com/video.mp4",
+    text="person",
+    max_frames=100
+)
+
+print(f"Tracked through {len(result['frames'])} frames")
+```
 
 ---
 
-### API Name: `/add_point_video_preview`
+### 4️⃣ Video Tracking — Visual Prompts (PVS)
 
-**Description:** Adds a click point to the video preview frame and updates the visual display with a red dot. This is a CPU-only function for visual feedback before GPU processing.
+**POST** `/v1/video/track_points`
 
-```python
-from gradio_client import Client, handle_file
+**Multi-object tracking** with stable IDs across frames using point prompts.
 
-client = Client("daveyRI/SAM4")
-result = client.predict(
-    video_path=handle_file('https://github.com/gradio-app/gradio/raw/main/gradio/media_assets/videos/world.mp4'),
-    evt={"index": [100, 200]},  # Click coordinates
-    points_state=[],
-    labels_state=[],
-    api_name="/add_point_video_preview"
-)
-print(result)
+#### Request
+
+```json
+{
+  "video": {
+    "url": "https://example.com/video.mp4"
+  },
+  "objects": [
+    {
+      "id": 1,
+      "points": [[210, 350]],
+      "labels": [1]
+    },
+    {
+      "id": 2,
+      "points": [[420, 180]],
+      "labels": [1]
+    }
+  ],
+  "max_frames": 180
+}
 ```
 
-**Accepts 4 parameters:**
+#### Parameters
 
-- **video_path:**
-  - Type: `filepath`
-  - Required: Yes
-  - Description: Path to input video file
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `video` | `VideoRef` | ✅ Yes | - | Video URL or base64 |
+| `objects` | `[VideoObjectPrompt, ...]` | ✅ Yes | - | Objects to track |
+| `max_frames` | `integer` | ❌ No | `0` | Max frames (0 = all frames) |
 
-- **evt:**
-  - Type: `gr.SelectData` (dict with `index` key containing [x, y] coordinates)
-  - Required: Yes
-  - Description: Click event data containing coordinates
+**VideoObjectPrompt:**
 
-- **points_state:**
-  - Type: `list[list[int, int]]`
-  - Default: `[]`
-  - Description: List of accumulated click points
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `id` | `integer` | ✅ Yes | Unique object ID (≥1) |
+| `points` | `[[x, y], ...]` | ✅ Yes | Point coordinates |
+| `labels` | `[1, 0, ...]` | ✅ Yes | 1=foreground, 0=background |
 
-- **labels_state:**
-  - Type: `list[int]`
-  - Default: `[]`
-  - Description: List of labels for each point
+#### Response
 
-**Returns tuple of 3 elements:**
+```json
+{
+  "frames": [
+    {
+      "frame_idx": 0,
+      "masks": {
+        "1": "...",
+        "2": "..."
+      }
+    },
+    {
+      "frame_idx": 1,
+      "masks": {
+        "1": "...",
+        "2": "..."
+      }
+    }
+  ]
+}
+```
 
-- **[0]:**
-  - Type: `dict(path: str | None, url: str | None, size: int | None, orig_name: str | None, mime_type: str | None, is_stream: bool, meta: dict(str, Any))`
-  - Description: Preview image with all click points drawn as red dots
+#### Notes
 
-- **[1]:**
-  - Type: `list[list[int, int]]`
-  - Description: Updated list of click points
+- ✅ **Uses `Sam3TrackerVideoModel`**
+- ✅ **Multi-object tracking**
+- ✅ **Stable object IDs across frames**
 
-- **[2]:**
-  - Type: `list[int]`
-  - Description: Updated list of labels
+#### Python Example
+
+```python
+result = client.video_track_points(
+    video_url="https://example.com/video.mp4",
+    objects=[
+        {"id": 1, "points": [[210, 350]], "labels": [1]},
+        {"id": 2, "points": [[420, 180]], "labels": [1]}
+    ],
+    max_frames=180
+)
+
+print(f"Tracked {len(result['frames'])} frames")
+```
 
 ---
 
-### API Name: `/process_video_tracker_gpu`
+## ❤️ HEALTH CHECK
 
-**Description:** Track a specific object in a video using multiple click points. Processes all accumulated points and generates a video with tracking masks applied throughout all frames.
+### Health Check
 
-```python
-from gradio_client import Client, handle_file
+**GET** `/v1/health`
 
-client = Client("daveyRI/SAM4")
-result = client.predict(
-    video_path=handle_file('https://github.com/gradio-app/gradio/raw/main/gradio/media_assets/videos/world.mp4'),
-    points_state=[[100, 200], [150, 250]],  # Multiple click points
-    labels_state=[1, 1],  # All foreground points
-    max_frames=50,
-    timeout_seconds=60,
-    api_name="/process_video_tracker_gpu"
-)
-print(result)
+Check service status and loaded models.
+
+#### Response
+
+```json
+{
+  "ok": true,
+  "model_loaded": true,
+  "device": "cuda",
+  "models_cached": ["image_text", "image_tracker"]
+}
 ```
 
-**Accepts 5 parameters:**
+#### Python Example
 
-- **video_path:**
-  - Type: `filepath`
-  - Required: Yes
-  - Description: Path to input video file
-
-- **points_state:**
-  - Type: `list[list[int, int]]`
-  - Required: Yes
-  - Description: List of click points on the first frame [[x1, y1], [x2, y2], ...]
-
-- **labels_state:**
-  - Type: `list[int]`
-  - Required: Yes
-  - Description: List of labels (1 = foreground point, 0 = background point)
-
-- **max_frames:**
-  - Type: `float`
-  - Default: `50`
-  - Range: `10` to `1000`
-  - Step: `10`
-  - Description: Maximum number of frames to process
-
-- **timeout_seconds:**
-  - Type: `Literal[60, 120]`
-  - Default: `60`
-  - Description: Maximum processing time in seconds
-
-**Returns tuple of 2 elements:**
-
-- **[0]:**
-  - Type: `filepath`
-  - Description: Path to output video with tracking masks applied
-
-- **[1]:**
-  - Type: `str`
-  - Description: Processing status message
+```python
+health = client.health()
+print(f"Service OK: {health['ok']}")
+print(f"Models loaded: {health['models_cached']}")
+```
 
 ---
 
-### API Name: `/reset_tracking_view`
+## 📡 STREAMING (EXPERIMENTAL)
 
-**Description:** Resets the video tracking view by clearing all points, resetting the output video, and reloading the first frame without any annotations.
+### Real-Time Streaming (WebRTC)
 
-```python
-from gradio_client import Client, handle_file
+Implemented via **Gradio WebRTC / FastRTC**.
 
-client = Client("daveyRI/SAM4")
-result = client.predict(
-    video_path=handle_file('https://github.com/gradio-app/gradio/raw/main/gradio/media_assets/videos/world.mp4'),
-    api_name="/reset_tracking_view"
-)
-print(result)
-```
+#### Characteristics
 
-**Accepts 1 parameter:**
+- ✅ **Frame-by-frame inference**
+- ✅ **Low latency**
+- ⚠️ **Reduced quality vs preloaded video**
+- ⚠️ **No future-frame heuristics**
 
-- **video_path:**
-  - Type: `filepath`
-  - Required: Yes
-  - Description: Path to input video file
+#### Best Practices
 
-**Returns tuple of 5 elements:**
-
-- **[0]:**
-  - Type: `filepath` or `None`
-  - Description: Cleared output video (None)
-
-- **[1]:**
-  - Type: `str`
-  - Description: Empty status message ("")
-
-- **[2]:**
-  - Type: `list[list[int, int]]`
-  - Description: Empty list for tracking points (reset)
-
-- **[3]:**
-  - Type: `list[int]`
-  - Description: Empty list for tracking labels (reset)
-
-- **[4]:**
-  - Type: `numpy.ndarray` or `dict`
-  - Description: First frame of video without any annotations
+1. **Segment every K frames** (e.g., every 5-10 frames)
+2. **Propagate masks between frames**
+3. **Use fixed input resolution**
 
 ---
 
-### API Name: `/process_image_box`
+## ❌ EXCLUDED ENDPOINTS (UI-ONLY)
 
-**Description:** Segment objects in an image using a bounding box. Draw a box around the object you want to segment.
+These endpoints are **hidden from the API** and exist only for browser interactions:
 
-```python
-from gradio_client import Client, handle_file
+- ❌ `/process_image_tracker_wrapper`
+- ❌ `/on_video_upload`
+- ❌ `/add_point_video_preview`
+- ❌ `/reset_tracking_view`
+- ❌ `/lambda`, `/lambda_*`
 
-client = Client("daveyRI/SAM4")
-result = client.predict(
-    image=handle_file('https://raw.githubusercontent.com/gradio-app/gradio/main/test/test_files/bus.png'),
-    box=[100, 100, 300, 300],  # [x1, y1, x2, y2]
-    multimask=False,
-    api_name="/process_image_box"
-)
-print(result)
-```
-
-**Accepts 3 parameters:**
-
-- **image:**
-  - Type: `dict` or `PIL.Image`
-  - Required: Yes
-  - Description: The input image
-
-- **box:**
-  - Type: `list[int, int, int, int]` - `[x1, y1, x2, y2]`
-  - Required: Yes
-  - Description: Bounding box coordinates
-
-- **multimask:**
-  - Type: `bool`
-  - Default: `False`
-  - Description: Whether to return multiple masks
-
-**Returns tuple of 2 elements:**
-
-- **[0]:** Segmented image with mask overlay
-- **[1]:** The generated mask
+**Do not use these endpoints programmatically.** They are marked with `api_name=False` in Gradio.
 
 ---
 
-### API Name: `/process_image_box_points`
+## 🧠 Design Guarantees
 
-**Description:** Segment objects using both bounding box and point prompts for enhanced accuracy.
-
-```python
-from gradio_client import Client, handle_file
-
-client = Client("daveyRI/SAM4")
-result = client.predict(
-    image=handle_file('https://raw.githubusercontent.com/gradio-app/gradio/main/test/test_files/bus.png'),
-    box=[100, 100, 300, 300],
-    points_state=[[150, 150], [200, 200]],
-    labels_state=[1, 1],
-    multimask=False,
-    api_name="/process_image_box_points"
-)
-print(result)
-```
-
-**Accepts 5 parameters:**
-
-- **image:** Input image
-- **box:** Bounding box `[x1, y1, x2, y2]`
-- **points_state:** List of click points
-- **labels_state:** List of point labels
-- **multimask:** Whether to return multiple masks
-
-**Returns tuple of 3 elements:**
-
-- **[0]:** Segmented image
-- **[1]:** Updated points state
-- **[2]:** Updated labels state
+✅ **No SelectData in APIs** — All APIs use explicit structured inputs  
+✅ **Explicit structured inputs** — Pydantic models for validation  
+✅ **Deterministic behavior** — Same input → same output  
+✅ **SDK-friendly** — Type-safe clients for Python and TypeScript  
+✅ **SAM3-aligned terminology** — Matches Meta's official naming  
+✅ **Backward-compatible versioning** — `/v1/` prefix for future versions  
 
 ---
 
-### API Name: `/apply_mask_editing`
+## 🏁 Recommended Endpoints
 
-**Description:** Apply brush/eraser edits to refine segmentation masks interactively.
+For **95% of use cases**, use these two endpoints:
 
-```python
-from gradio_client import Client, handle_file
+1. **`POST /v1/image/segment`** — Unified image segmentation
+2. **`POST /v1/video/track_points`** — Multi-object video tracking
 
-client = Client("daveyRI/SAM4")
-result = client.predict(
-    edited_image=handle_file('path/to/edited_image.png'),
-    original_image=handle_file('path/to/original.png'),
-    current_mask=mask_data,
-    brush_size=10,
-    eraser_size=10,
-    mode="brush",
-    api_name="/apply_mask_editing"
-)
-print(result)
-```
-
-**Accepts 6 parameters:**
-
-- **edited_image:** Image with edits from ImageEditor
-- **original_image:** Original input image
-- **current_mask:** Current mask state
-- **brush_size:** Size of brush tool (1-50)
-- **eraser_size:** Size of eraser tool (1-50)
-- **mode:** "brush" or "eraser"
-
-**Returns tuple of 2 elements:**
-
-- **[0]:** Edited result image
-- **[1]:** Status message
+These expose the full power of SAM3 with clean, composable APIs.
 
 ---
 
-### API Name: `/clone_mask`
+## 📚 Common Patterns
 
-**Description:** Clone a segmented mask to a new location in the image.
+### Pattern 1: Text-Only Segmentation
 
 ```python
-from gradio_client import Client
-
-client = Client("daveyRI/SAM4")
-result = client.predict(
-    image=image_data,
-    source_mask=mask_data,
-    target_x=400,
-    target_y=300,
-    api_name="/clone_mask"
+result = client.image_segment(
+    image_url="https://example.com/image.jpg",
+    text="cat"
 )
-print(result)
 ```
 
-**Accepts 4 parameters:**
+### Pattern 2: Point-Based Refinement
 
-- **image:** Input image
-- **source_mask:** Mask to clone
-- **target_x:** X coordinate for clone location
-- **target_y:** Y coordinate for clone location
+```python
+result = client.image_segment(
+    image_url="https://example.com/image.jpg",
+    points=[[500, 375], [520, 390]],
+    point_labels=[1, 0]  # Include first, exclude second
+)
+```
 
-**Returns:**
+### Pattern 3: Box-Based Exclusion
 
-- Cloned image with mask duplicated at target location
+```python
+result = client.image_segment(
+    image_url="https://example.com/image.jpg",
+    text="person",
+    boxes=[[100, 100, 200, 200]],
+    box_labels=[0]  # Exclude this region
+)
+```
+
+### Pattern 4: Mixed Prompts
+
+```python
+result = client.image_segment(
+    image_url="https://example.com/image.jpg",
+    text="handle",
+    points=[[210, 350]],
+    point_labels=[1],
+    boxes=[[40, 183, 318, 204]],
+    box_labels=[0]
+)
+```
+
+### Pattern 5: Batch Processing
+
+```python
+results = client.image_segment_batch(
+    images=[
+        {"url": "https://example.com/img1.jpg"},
+        {"url": "https://example.com/img2.jpg"},
+        {"url": "https://example.com/img3.jpg"}
+    ],
+    texts=["person", "car", "bicycle"]
+)
+```
 
 ---
 
-## Key Differences from SAM3
+## 🔗 Additional Resources
 
-Your SAM4 implementation includes several enhancements:
+- **OpenAPI Specification**: `/openapi.json`
+- **Swagger UI**: `/docs`
+- **ReDoc**: `/redoc`
+- **Python SDK**: `sam3_client.py`
+- **TypeScript SDK**: `sam3Client.ts`
 
-1. **Multi-point Support**: Both image and video trackers support multiple click points for better segmentation accuracy
-2. **ZeroGPU Integration**: Uses `@spaces.GPU` decorators for efficient GPU resource management
-3. **Dynamic Duration**: Supports configurable timeout durations (60s/120s) for video processing
-4. **Enhanced State Management**: Better handling of accumulated points and labels across interactions
+---
 
-## Usage Tips
+## 📞 Support
 
-1. **For Image Segmentation:**
-   - Use `/process_image_text` for quick object detection by description
-   - Use `/process_image_tracker_wrapper` for precise segmentation by clicking
-   - Use `/process_image_box` for bounding box-based segmentation
-   - Combine box and points with `/process_image_box_points` for best accuracy
+- **GitHub Issues**: [Report bugs](https://github.com/daveyRI/SAM4/issues)
+- **Hugging Face Discussions**: [Ask questions](https://huggingface.co/spaces/daveyRI/SAM4/discussions)
+- **Email**: support@example.com
 
-2. **For Video Segmentation:**
-   - Use `/process_video_text` for tracking objects described by text
-   - Use `/process_video_tracker_gpu` with multiple points for precise object tracking
+---
 
-3. **Multi-point Tracking:**
-   - Click multiple times on the object to refine the selection
-   - All points are accumulated in `points_state` before processing
-   - Use `/reset_tracking_view` to start over
-
-4. **Mask Editing:**
-   - Use `/apply_mask_editing` to refine masks with brush/eraser tools
-   - Adjust brush and eraser sizes for different levels of detail
-   - Switch between brush and eraser modes as needed
-
-5. **Clone Feature:**
-   - Use `/clone_mask` to duplicate segmented objects
-   - Specify target coordinates for the cloned mask
-   - Useful for creating multiple instances of the same object
-
-6. **Zoom Controls:**
-   - All image components support zoom for detailed work
-   - Use zoom to precisely place points and boxes
-   - Essential for mask editing and refinement
-
-7. **Performance:**
-   - Adjust `max_frames` based on video length and processing time constraints
-   - Use 60s timeout for short clips, 120s for complex/long videos
-   - The GPU functions automatically manage memory cleanup
-
+**Built with ❤️ using SAM3, FastAPI, and Gradio**

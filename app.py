@@ -274,8 +274,9 @@ with gr.Blocks(title="SAM3 Ultimate Suite") as demo:
                     i2_output = gr.Image(type="pil", label="Interactive Result")
             
             # .select() automatically passes evt as first parameter
-            i2_input.select(process_image_tracker_wrapper, inputs=[i2_input, points_state, labels_state, i2_multimask], outputs=[i2_output, points_state, labels_state])
-            i2_clear.click(lambda: (None, [], []), outputs=[i2_output, points_state, labels_state])
+            # UI-only: hidden from API
+            i2_input.select(process_image_tracker_wrapper, inputs=[i2_input, points_state, labels_state, i2_multimask], outputs=[i2_output, points_state, labels_state], api_name=False)
+            i2_clear.click(lambda: (None, [], []), outputs=[i2_output, points_state, labels_state], api_name=False)
 
         # TAB 2A : IMAGE + TRACKER API
         with gr.Tab("🔌 Image - Tracker API"):
@@ -360,13 +361,16 @@ with gr.Blocks(title="SAM3 Ultimate Suite") as demo:
                 frame = get_first_frame(video_path)
                 return frame, [], []
 
-            v4_input.change(on_video_upload, inputs=v4_input, outputs=[v4_frame0, v4_points_state, v4_labels_state])
+            # UI-only: hidden from API
+            v4_input.change(on_video_upload, inputs=v4_input, outputs=[v4_frame0, v4_points_state, v4_labels_state], api_name=False)
             
             # .select() automatically passes evt as first parameter
+            # UI-only: hidden from API
             v4_frame0.select(
                 add_point_video_preview,
                 inputs=[v4_input, v4_points_state, v4_labels_state],
-                outputs=[v4_frame0, v4_points_state, v4_labels_state]
+                outputs=[v4_frame0, v4_points_state, v4_labels_state],
+                api_name=False
             )
             
             v4_btn.click(process_video_tracker_gpu, [v4_input, v4_points_state, v4_labels_state, v4_max_frames, v4_duration], [v4_output, v4_status])
@@ -375,7 +379,8 @@ with gr.Blocks(title="SAM3 Ultimate Suite") as demo:
                 img = get_first_frame(video_path)
                 return None, "", [], [], img
                 
-            v4_clear.click(reset_tracking_view, inputs=[v4_input], outputs=[v4_output, v4_status, v4_points_state, v4_labels_state, v4_frame0])
+            # UI-only: hidden from API
+            v4_clear.click(reset_tracking_view, inputs=[v4_input], outputs=[v4_output, v4_status, v4_points_state, v4_labels_state, v4_frame0], api_name=False)
 
 if __name__ == "__main__":
     demo.launch(share=False, debug=True, theme=gr.themes.Soft())
