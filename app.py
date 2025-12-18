@@ -103,7 +103,7 @@ def process_image_tracker_gpu(image, x, y, points_state, labels_state, multimask
         print(f"Tracker Error: {e}")
         return image, points_state, labels_state
 
-def process_image_tracker_wrapper(evt, image, points_state, labels_state, multimask):
+def process_image_tracker_wrapper(image, points_state, labels_state, multimask, evt: gr.SelectData):
     """Wrapper for Gradio SelectData events."""
     if evt is None or image is None:
         return image, points_state, labels_state
@@ -158,7 +158,7 @@ def get_first_frame(video_path):
         return cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
     return None
 
-def add_point_video_preview(evt, video_path, points_state, labels_state):
+def add_point_video_preview(video_path, points_state, labels_state, evt: gr.SelectData):
     """Add point to video preview (CPU-only visual feedback)."""
     if not video_path or evt is None:
         return None, points_state, labels_state
@@ -288,14 +288,14 @@ with gr.Blocks(title="SAM3 Ultimate Suite") as demo:
                         label="Points (x, y coordinates)",
                         type="array",
                         row_count=10,
-                        col_count=2
+                        column_count=2
                     )
                     i2a_labels = gr.Dataframe(
                         headers=["label"],
                         label="Labels (1=foreground, 0=background)",
                         type="array",
                         row_count=10,
-                        col_count=1
+                        column_count=1
                     )
                     i2a_multimask = gr.Checkbox(label="Return Multiple Masks (Handling Ambiguity)", value=False)
                     i2a_btn = gr.Button("Process", variant="primary")
