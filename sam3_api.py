@@ -12,6 +12,7 @@
 import torch
 import numpy as np
 import logging
+import cv2
 from PIL import Image
 from sam3_core import get_model, device
 
@@ -401,32 +402,83 @@ def video_track_text_api(
             mask_np = np.squeeze(mask_np, axis=0)
         
         # Binarize with threshold
-        mask_binary = mask_np > mask_threshold
+        mask_binary = (mask_np > mask_threshold).astype(np.uint8)
         
-        # Find center of mass (centroid) of the mask
-        ys, xs = np.where(mask_binary)
-        
-        if len(xs) == 0 or len(ys) == 0:
+        if mask_binary.sum() == 0:
             logger.warning(f"Object {obj_id}: Empty mask, skipping")
             continue
-        
-        # Get centroid
-        cx = int(np.mean(xs))
-        cy = int(np.mean(ys))
         
         # Scale to original frame resolution if mask is different size
         mask_h, mask_w = mask_binary.shape
         if mask_h != h or mask_w != w:
-            cx = int(cx * w / mask_w)
-            cy = int(cy * h / mask_h)
+            import cv2
+            mask_binary = cv2.resize(mask_binary, (w, h), interpolation=cv2.INTER_NEAREST)
+            mask_h, mask_w = h, w
         
-        objects.append({
-            "id": obj_id,
-            "points": [[cx, cy]],
-            "labels": [1],  # 1 = foreground
-        })
+        # =====================================================================
+        # IMPROVED CENTROID EXTRACTION: Distance Transform
+        # =====================================================================
+        # Instead of simple mean (which can fall on background for U/C-shaped objects),
+        # use Distance Transform to find the "deepest" interior point
+        dist_img = cv2.distanceTransform(mask_binary, cv2.DIST_L2, 5)
+        _, _, _, max_loc = cv2.minMaxLoc(dist_img)
+        cx, cy = max_loc  # This is the most "interior" point
         
-        logger.info(f"Object {obj_id}: center=({cx}, {cy})")
+        # =====================================================================
+        # MULTI-POINT PROMPTING: Sample 5 points for better accuracy
+        # =====================================================================
+        # SAM3 is significantly more accurate with 3-5 points than just one
+        # Strategy: center point + 4 points at extremities (top, bottom, left, right)
+        ys, xs = np.where(mask_binary)
+        
+        if len(xs) > 0 and len(ys) > 0:
+            # Find extremities
+            top_idx = np.argmin(ys)
+            bottom_idx = np.argmax(ys)
+            left_idx = np.argmin(xs)
+            right_idx = np.argmax(xs)
+            
+            # Collect 5 points: center + 4 extremities
+            points = [
+                [cx, cy],  # Center (deepest interior point)
+                [xs[top_idx], ys[top_idx]],  # Top
+                [xs[bottom_idx], ys[bottom_idx]],  # Bottom
+                [xs[left_idx], ys[left_idx]],  # Left
+                [xs[right_idx], ys[right_idx]],  # Right
+            ]
+            
+            # Remove duplicates (in case extremities overlap with center)
+            unique_points = []
+            seen = set()
+            for px, py in points:
+                key = (px, py)
+                if key not in seen:
+                    unique_points.append([px, py])
+                    seen.add(key)
+            
+            # Ensure we have at least 1 point (fallback to center if all duplicates)
+            if len(unique_points) == 0:
+                unique_points = [[cx, cy]]
+            
+            # Limit to 5 points max (SAM3 works best with 3-5 points)
+            if len(unique_points) > 5:
+                unique_points = unique_points[:5]
+            
+            objects.append({
+                "id": obj_id,
+                "points": unique_points,
+                "labels": [1] * len(unique_points),  # All foreground points
+            })
+            
+            logger.info(f"Object {obj_id}: {len(unique_points)} points extracted (center=({cx}, {cy}))")
+        else:
+            # Fallback to single center point if mask extraction fails
+            objects.append({
+                "id": obj_id,
+                "points": [[cx, cy]],
+                "labels": [1],
+            })
+            logger.info(f"Object {obj_id}: fallback to single point center=({cx}, {cy})")
     
     if not objects:
         logger.warning("No valid object prompts extracted from masks")
