@@ -1,9 +1,32 @@
-spaces
-opencv-python
-matplotlib
-numpy
-pillow
-accelerate
+# SAM3 Docker Deployment Requirements
+# Pure FastAPI + WebRTC (no Gradio)
+
+# Core ML
+torch>=2.1.0
+torchvision>=0.16.0
 git+https://github.com/huggingface/transformers.git
-torch
-torchvision
+accelerate>=0.25.0
+
+# Computer Vision
+opencv-python-headless>=4.8.0
+pillow>=10.0.0
+numpy>=1.24.0
+
+# FastAPI + Server
+fastapi>=0.109.0
+uvicorn[standard]>=0.27.0
+pydantic>=2.5.0
+python-multipart>=0.0.6
+aiofiles>=23.2.1
+
+# HTTP Client
+requests>=2.31.0
+aiohttp>=3.9.0
+
+# WebRTC Streaming
+aiortc>=1.5.0
+av>=10.0.0
+
+# Utilities
+matplotlib>=3.7.0
+kernels

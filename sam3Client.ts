@@ -1,18 +1,29 @@
 // sam3Client.ts
-// TypeScript SDK for SAM3 Segmentation Service
+// TypeScript SDK for SAM3 Segmentation Service (FastAPI + HF Spaces)
 
 export type OutputMode = "rle" | "png";
+
+/* ============================================================================
+ * Input references
+ * ========================================================================== */
 
 export type ImageRef = { url?: string; b64?: string };
 export type VideoRef = { url?: string; b64?: string };
 
+/* ============================================================================
+ * Image APIs
+ * ========================================================================== */
+
 export type ImageSegmentRequest = {
   image: ImageRef;
   text?: string | null;
-  points?: number[][] | null;         // [[x,y],...]
-  point_labels?: number[] | null;     // 1 pos, 0 neg
-  boxes?: number[][] | null;          // [[x1,y1,x2,y2],...]
-  box_labels?: number[] | null;       // 1 pos, 0 neg
+
+  points?: number[][] | null;         // [[x, y], ...]
+  point_labels?: number[] | null;     // 1 = positive, 0 = negative
+
+  boxes?: number[][] | null;          // [[x1, y1, x2, y2], ...]
+  box_labels?: number[] | null;       // 1 = include, 0 = exclude
+
   multimask?: boolean;
   threshold?: number;
   mask_threshold?: number;
@@ -28,33 +39,45 @@ export type ImageSegmentBatchRequest = {
   output?: OutputMode;
 };
 
-export type VideoObjectPrompt = { 
-  id: number; 
-  points: number[][]; 
-  labels: number[] 
+/* ============================================================================
+ * Video APIs
+ * ========================================================================== */
+
+export type VideoObjectPrompt = {
+  id: number;
+  points: number[][];
+  labels: number[];
 };
 
 export type VideoTrackTextRequest = {
   video: VideoRef;
   text: string;
   max_frames?: number;
-  streaming?: boolean;
 };
 
 export type VideoTrackPointsRequest = {
   video: VideoRef;
   objects: VideoObjectPrompt[];
   max_frames?: number;
-  streaming?: boolean;
 };
 
+/* ============================================================================
+ * Outputs
+ * ========================================================================== */
+
+/**
+ * NOTE:
+ * This matches server.py exactly:
+ * - simple row-major RLE
+ * - NOT COCO compressed string
+ */
 export type MaskRLE = {
-  size: [number, number];  // [height, width]
-  counts: string;          // COCO compressed RLE string
+  size: [number, number];   // [height, width]
+  counts: number[];         // run-length counts
 };
 
 export type ImageSegmentResponse = {
-  masks: (MaskRLE | string)[];  // RLE or base64 PNG
+  masks: (MaskRLE | string)[];
   boxes?: number[][] | null;
   scores?: number[] | null;
   semantic_mask?: MaskRLE | null;
@@ -65,60 +88,51 @@ export type VideoFrameOutput = {
   object_ids?: number[] | null;
   boxes?: number[][] | null;
   scores?: number[] | null;
-  masks?: (MaskRLE | string)[] | null;
+
+  /**
+   * Masks are keyed by object ID:
+   * {
+   *   "1": MaskRLE,
+   *   "2": MaskRLE
+   * }
+   */
+  masks?: Record<string, MaskRLE | string> | null;
 };
 
 export type VideoTrackResponse = {
   frames: VideoFrameOutput[];
 };
 
-/**
- * TypeScript client for SAM3 Segmentation Service (FastAPI-compatible).
- * 
- * @example
- * ```typescript
- * // Initialize client
- * const client = new Sam3Client("http://localhost:7860");
- * 
- * // Image segmentation with text
- * const result = await client.imageSegment({
- *   image: { url: "https://example.com/image.jpg" },
- *   text: "cat"
- * });
- * 
- * // Image segmentation with points
- * const result = await client.imageSegment({
- *   image: { url: "https://example.com/image.jpg" },
- *   points: [[100, 200], [150, 250]],
- *   point_labels: [1, 1]
- * });
- * 
- * // Batch segmentation
- * const results = await client.imageSegmentBatch({
- *   images: [{ url: "url1.jpg" }, { url: "url2.jpg" }],
- *   texts: ["cat", "dog"]
- * });
- * ```
- */
+/* ============================================================================
+ * Client
+ * ========================================================================== */
+
 export class Sam3Client {
   constructor(
+    /**
+     * IMPORTANT:
+     * Use the HF Spaces runtime URL:
+     * https://<space-name>.hf.space
+     *
+     * NOT:
+     * https://huggingface.co/spaces/...
+     */
     private baseUrl: string,
     private apiKey?: string,
-    private timeout: number = 120000
+    private timeoutMs: number = 120_000
   ) {
     this.baseUrl = baseUrl.replace(/\/$/, "");
   }
-  
-  /**
-   * Convert local file to base64 (Node.js only).
-   */
+
+  /* ------------------------------------------------------------------------ */
+
   static async fileToBase64(filePath: string): Promise<string> {
-    if (typeof window !== 'undefined') {
-      throw new Error('fileToBase64 is only available in Node.js');
+    if (typeof window !== "undefined") {
+      throw new Error("fileToBase64 is Node.js only");
     }
-    const fs = await import('fs/promises');
+    const fs = await import("fs/promises");
     const buffer = await fs.readFile(filePath);
-    return buffer.toString('base64');
+    return buffer.toString("base64");
   }
 
   private headers(): HeadersInit {
@@ -128,41 +142,45 @@ export class Sam3Client {
     };
   }
 
-  private async request<T>(
-    path: string,
-    options: RequestInit = {}
-  ): Promise<T> {
+  private async request<T>(path: string, init: RequestInit): Promise<T> {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), this.timeout);
+    const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
 
     try {
-      const response = await fetch(`${this.baseUrl}${path}`, {
-        ...options,
-        headers: { ...this.headers(), ...options.headers },
+      const res = await fetch(`${this.baseUrl}${path}`, {
+        ...init,
+        headers: { ...this.headers(), ...init.headers },
         signal: controller.signal,
       });
 
-      if (!response.ok) {
-        const error = await response.text();
-        throw new Error(`HTTP ${response.status}: ${error}`);
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(`HTTP ${res.status}: ${text}`);
       }
 
-      return await response.json();
+      return res.json();
     } finally {
-      clearTimeout(timeoutId);
+      clearTimeout(timeout);
     }
   }
 
-  /**
-   * Check service health.
-   */
-  async health(): Promise<{ ok: boolean; model_loaded: boolean; device?: string }> {
-    return this.request("/v1/health");
+  /* =========================================================================
+   * Health
+   * ======================================================================= */
+
+  async health(): Promise<{
+    ok: boolean;
+    model_loaded: boolean;
+    device?: string;
+    models_cached?: string[];
+  }> {
+    return this.request("/v1/health", { method: "GET" });
   }
 
-  /**
-   * Segment an image using text, points, boxes, or combinations.
-   */
+  /* =========================================================================
+   * Image APIs
+   * ======================================================================= */
+
   async imageSegment(req: ImageSegmentRequest): Promise<ImageSegmentResponse> {
     return this.request("/v1/image/segment", {
       method: "POST",
@@ -170,30 +188,31 @@ export class Sam3Client {
     });
   }
 
-  /**
-   * Segment multiple images in batch.
-   */
-  async imageSegmentBatch(req: ImageSegmentBatchRequest): Promise<ImageSegmentResponse[]> {
-    return this.request("/v1/image/segment_batch", {
+  async imageSegmentBatch(
+    req: ImageSegmentBatchRequest
+  ): Promise<ImageSegmentResponse[]> {
+    return this.request("/v1/image/segment/batch", {
       method: "POST",
       body: JSON.stringify(req),
     });
   }
 
-  /**
-   * Track objects in video using text prompt.
-   */
-  async videoTrackText(req: VideoTrackTextRequest): Promise<VideoTrackResponse> {
+  /* =========================================================================
+   * Video APIs
+   * ======================================================================= */
+
+  async videoTrackText(
+    req: VideoTrackTextRequest
+  ): Promise<VideoTrackResponse> {
     return this.request("/v1/video/track_text", {
       method: "POST",
       body: JSON.stringify(req),
     });
   }
 
-  /**
-   * Track multiple objects in video using point prompts.
-   */
-  async videoTrackPoints(req: VideoTrackPointsRequest): Promise<VideoTrackResponse> {
+  async videoTrackPoints(
+    req: VideoTrackPointsRequest
+  ): Promise<VideoTrackResponse> {
     return this.request("/v1/video/track_points", {
       method: "POST",
       body: JSON.stringify(req),
@@ -201,35 +220,22 @@ export class Sam3Client {
   }
 }
 
-// Example usage
+/* ============================================================================
+ * Example usage
+ * ========================================================================== */
+
 async function example() {
-  const client = new Sam3Client("https://huggingface.co/spaces/daveyRI/SAM4");
+  const client = new Sam3Client(
+    "https://daveyri-sam4.hf.space" // ✅ correct HF Spaces base URL
+  );
 
-  // Check health
   const health = await client.health();
-  console.log("Service health:", health);
+  console.log("Health:", health);
 
-  // Image segmentation with text
-  const result = await client.imageSegment({
-    image: { url: "https://example.com/image.jpg" },
-    text: "cat",
+  const imageRes = await client.imageSegment({
+    image: { url: "https://raw.githubusercontent.com/gradio-app/gradio/main/test/test_files/bus.png" },
+    text: "bus",
   });
-  console.log(`Found ${result.masks.length} masks`);
 
-  // Image segmentation with points
-  const pointResult = await client.imageSegment({
-    image: { url: "https://example.com/image.jpg" },
-    points: [[100, 200], [150, 250]],
-    point_labels: [1, 1],  // Both foreground
-  });
-  console.log("Segmented with points");
-
-  // Video tracking
-  const videoResult = await client.videoTrackText({
-    video: { url: "https://example.com/video.mp4" },
-    text: "person",
-    max_frames: 50,
-  });
-  console.log(`Tracked ${videoResult.frames.length} frames`);
+  console.log("Masks:", imageRes.masks.length);
 }
-

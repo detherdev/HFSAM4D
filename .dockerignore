@@ -1,0 +1,75 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual environments
+venv/
+env/
+ENV/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Git
+.git/
+.gitignore
+.gitattributes
+
+# Documentation (build locally, not in container)
+*.md
+!README.md
+DEPLOYMENT_*.md
+FEATURE_*.md
+PERFORMANCE_*.md
+API_DOCUMENTATION.md
+
+# Backup files
+*.backup
+*.bak
+*.old
+
+# Test files
+test_*.py
+*_test.py
+tests/
+
+# Logs
+*.log
+
+# Gradio (deprecated)
+app.py
+sam3_ui.py
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+
+# Model cache (will download in container)
+models/
+checkpoints/
+*.pth
+*.bin
+*.safetensors
+
+# Large media files
+*.mp4
+*.avi
+*.mov
+*.jpg
+*.jpeg
+*.png
+*.gif
+
